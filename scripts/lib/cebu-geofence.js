@@ -5,6 +5,7 @@
  * Bohol- or Negros-only lines) from the bbox query; it is not a boundary.
  * Coordinates: [lng, lat].
  */
+/** @type {[number, number][][]} */
 export const CEBU_POLYGONS = [
   // Cebu Island
   [

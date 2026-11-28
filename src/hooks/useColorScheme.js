@@ -11,9 +11,10 @@ const systemDark = () => matchMedia('(prefers-color-scheme: dark)').matches;
  * @returns {{scheme:'light'|'dark', toggle:() => void}}
  */
 export function useColorScheme() {
+  /** @returns {'light'|'dark'} */
   const resolve = () => {
     const c = meta()?.getAttribute('content');
-    return c === 'dark' || c === 'light' ? c : systemDark() ? 'dark' : 'light';
+    return c === 'dark' || c === 'light' ? /** @type {'light'|'dark'} */ (c) : systemDark() ? 'dark' : 'light';
   };
   const [scheme, setScheme] = useState(resolve);
 
@@ -31,7 +32,7 @@ export function useColorScheme() {
   }, []);
 
   const toggle = useCallback(() => {
-    const target = resolve() === 'dark' ? 'light' : 'dark';
+    const target = /** @type {'light'|'dark'} */ (resolve() === 'dark' ? 'light' : 'dark');
     const matchesSystem = (target === 'dark') === systemDark();
     try {
       if (matchesSystem) localStorage.removeItem(KEY);

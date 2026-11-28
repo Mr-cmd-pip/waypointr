@@ -1,0 +1,50 @@
+name: Refresh OSM data
+on:
+  schedule:
+    - cron: '0 20 * * 0' # Mondays 04:00 Philippine time
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: refresh-data
+  cancel-in-progress: true
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Fetch from Overpass and rebuild public/data
+        run: npm run data:fetch
+      - name: Detect changes (ignoring the timestamp-only meta.json)
+        id: changes
+        run: |
+          if git diff --quiet -- public/data ':!public/data/meta.json'; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Test the new dataset
+        if: steps.changes.outputs.changed == 'true'
+        run: npm test
+      - name: Summarise changes
+        if: steps.changes.outputs.changed == 'true'
+        run: node scripts/diff-data.mjs > "$RUNNER_TEMP/data-diff.md"
+      - name: Open or update the pull request
+        if: steps.changes.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: data/osm-refresh
+          commit-message: 'Data: refresh from OpenStreetMap'
+          title: 'Data: refresh from OpenStreetMap'
+          body-path: ${{ runner.temp }}/data-diff.md
+          add-paths: public/data
+          delete-branch: true

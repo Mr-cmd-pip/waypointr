@@ -47,7 +47,7 @@ export const getLiveAdapter = () => active;
 /** @param {(a: LiveFeedAdapter) => void} fn */
 export function onAdapterChange(fn) {
   listeners.add(fn);
-  return () => listeners.delete(fn);
+  return () => { listeners.delete(fn); };
 }
 
 /**

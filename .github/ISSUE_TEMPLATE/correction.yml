@@ -1,0 +1,51 @@
+name: Report a correction
+description: Something about a route, stop, terminal, fare or schedule is wrong or missing.
+title: "Correction: "
+labels: [data-correction]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping keep WayPointr accurate. Most data comes from OpenStreetMap; if you can, fixing it there helps everyone (and WayPointr picks it up on the next weekly refresh).
+  - type: textarea
+    id: record
+    attributes:
+      label: Record
+      description: Pre-filled when you use the "Report a correction" link in the app.
+      placeholder: "Record: osm-r21251275\nSource: https://www.openstreetmap.org/relation/21251275"
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong?
+      options:
+        - Route path / streets
+        - Stops (missing, wrong place, wrong name)
+        - Direction / return trip
+        - Fare
+        - Schedule / departures
+        - Operator
+        - Terminal or port details
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What should it be?
+      description: Be as specific as you can (street names, stop names, times, amounts).
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: How do you know?
+      description: "e.g. I ride this route daily; photo of the posted fare matrix; operator's page (link). Fares and schedules need a source before they're added."
+    validations:
+      required: true
+  - type: input
+    id: date
+    attributes:
+      label: When did you observe this?
+      placeholder: "2026-11-28"

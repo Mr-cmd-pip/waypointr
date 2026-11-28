@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "checkJs": true,
+    "allowJs": true,
+    "noEmit": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "target": "es2022",
+    "lib": ["es2023", "dom", "dom.iterable", "webworker"],
+    "types": ["node", "vite/client"],
+    "skipLibCheck": true,
+    "maxNodeModuleJsDepth": 0,
+    "resolveJsonModule": true
+  },
+  "include": ["src/lib/**/*.js", "src/data/**/*.js", "src/hooks/**/*.js", "scripts/**/*.js", "scripts/**/*.mjs"],
+  "exclude": ["**/*.test.js", "node_modules", "dist"]
+}

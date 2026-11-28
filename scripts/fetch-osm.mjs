@@ -147,7 +147,7 @@ async function main() {
   }
 
   const overrides = await readJsonIfExists(path.join(ROOT, 'data', 'overrides.json'));
-  const dataset = buildDataset(raw, { overrides, endpoint });
+  const dataset = buildDataset(/** @type {any} */ (raw), { overrides, endpoint });
 
   for (const [name, value] of Object.entries(dataset)) {
     await writeFile(path.join(OUT_DIR, `${name}.json`), JSON.stringify(value));

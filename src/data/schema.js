@@ -30,6 +30,7 @@
  * @typedef {Object} Source
  * @property {'osm'|'derived'|'manual'} type   Where the data came from.
  * @property {string} [url]        Link to the source object (e.g. OSM relation).
+ * @property {string[]} [urls]     All sources, when several back one value (fare rules).
  * @property {number} [osmId]
  * @property {'node'|'way'|'relation'} [osmType]
  * @property {string} [license]    e.g. "ODbL 1.0 — © OpenStreetMap contributors"

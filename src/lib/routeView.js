@@ -42,6 +42,7 @@ function variant(r, reversed, status, stopById) {
   const coords = r.stops.map((s) => stopById.get(s.stopId)?.coord).filter(Boolean);
   const first = reversed ? coords.at(-1) : coords[0];
   const last = reversed ? coords[0] : coords.at(-1);
+  /** @type {Variant['label']} */
   const label = first && last && haversine(first, CEBU_CITY_CENTER) > haversine(last, CEBU_CITY_CENTER) ? 'inbound' : 'outbound';
   return {
     key: reversed ? `${r.id}~rev` : r.id,

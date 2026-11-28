@@ -72,7 +72,8 @@ export function extractCode(tags) {
 /**
  * Parse `charge`/`fee`-style tags. Returns null when no amount is tagged.
  * @param {Record<string,string>} tags
- * @param {object} source
+ * @param {import('../../src/data/schema.js').Source} source
+ * @returns {import('../../src/data/schema.js').Fare|null}
  */
 export function parseFare(tags, source) {
   const raw = tags.charge || tags['charge:adult'] || tags.fare || null;
@@ -269,7 +270,7 @@ const coordOf = (el) => (el.lat != null ? [el.lon, el.lat] : el.center ? [el.cen
 
 const typeLetter = { node: 'n', way: 'w', relation: 'r' };
 
-/** @param {any} el */
+/** @param {any} el @returns {import('../../src/data/schema.js').Source} */
 function osmSource(el) {
   return { type: 'osm', osmType: el.type, osmId: el.id, url: `${OSM}/${el.type}/${el.id}`, license: OSM_LICENSE };
 }
@@ -328,7 +329,8 @@ export function buildDataset(raw, opts = {}) {
     if (seenLm.has(key)) continue;
     seenLm.add(key);
     const category = t.place || t.shop || t.amenity || (t.aeroway ? 'airport' : 'place');
-    const lm = { id: `lm-${typeLetter[el.type]}${el.id}`, name: t.name, category, coord: rc(c), source: { type: 'osm', url: `${OSM}/${el.type}/${el.id}`, note: 'search only; not verified' }, lastVerified: null };
+    /** @type {Landmark} */
+    const lm = { id: `lm-${typeLetter[el.type]}${el.id}`, name: t.name, category, coord: rc(c), source: { type: /** @type {const} */ ('osm'), url: `${OSM}/${el.type}/${el.id}`, note: 'search only; not verified' }, lastVerified: null };
     landmarks.push(lm);
     if (t.place && t.place !== 'city' && t.place !== 'town') lmIndex.insert(lm.coord, lm);
     else if (t.shop || t.amenity) lmIndex.insert(lm.coord, lm);
@@ -351,6 +353,8 @@ export function buildDataset(raw, opts = {}) {
       coord: rc(c),
       operator: t.operator || null,
       routeIds: [],
+      nearbyRouteIds: [],
+      featured: false,
       notes: [t.description, t.note].filter(Boolean),
       schedule: parseSchedule(t),
       source: { ...osmSource(el), note: `lastVerified = ${lv.how}` },
@@ -414,6 +418,7 @@ export function buildDataset(raw, opts = {}) {
 
     /** @type {import('../../src/data/schema.js').RouteStop[]} */
     let routeStops = [];
+    /** @type {Route['stopsSource']} */
     let stopsSource = 'osm';
     const step = DERIVED_STEP[mode];
     const sparse = rawStops.length >= 2 && mode !== 'ferry' && (lengthKm * 1000) / (rawStops.length - 1) > SPARSE_SPACING[mode];
@@ -432,7 +437,7 @@ export function buildDataset(raw, opts = {}) {
     if (rawStops.length >= 2) {
       for (const s of rawStops) {
         const sid = `osm-${typeLetter[s.osmType]}${s.osmId}`;
-        const st = addStop(sid, s.name, s.coord, false, { type: 'osm', url: `${OSM}/${s.osmType}/${s.osmId}` }, s.tags.check_date || null);
+        const st = addStop(sid, s.name, s.coord, false, { type: 'osm', url: `${OSM}/${s.osmType}/${s.osmId}` }, /** @type {any} */ (s.tags).check_date || null);
         if (!st.routeIds.includes(id)) st.routeIds.push(id);
         routeStops.push({ stopId: sid, role: s.role });
       }
@@ -521,7 +526,6 @@ export function buildDataset(raw, opts = {}) {
   // routeIds: routes that start or end at the place (each line end goes to the
   // nearest suitable place). nearbyRouteIds: routes with a mapped stop close by.
   const busPlaces = places.filter((p) => p.kind === 'bus_terminal' || p.kind === 'station');
-  for (const p of places) p.nearbyRouteIds = [];
   const link = (list, p, id) => { if (!list.includes(id)) list.push(id); };
   for (const r of routes) {
     const sc = relMeta.get(r.id).stopCoords;
