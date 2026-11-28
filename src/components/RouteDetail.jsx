@@ -17,7 +17,7 @@ export function FareText({ fare, discounts }) {
   const f = fare.formula;
   const basis = fare.basis === 'mode-rule'
     ? <>{fare.label}, effective {fare.effective}</>
-    : fare.basis === 'osm-tag' ? 'as tagged in OSM' : 'verified correction';
+    : fare.basis === 'osm-tag' ? 'as tagged in OSM' : fare.label || 'manual correction';
   return (
     <span className="block space-y-1">
       <span className="block">

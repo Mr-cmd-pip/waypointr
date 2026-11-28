@@ -12,9 +12,11 @@
       "supersedesOsmTags": true,
       "sources": [
         "https://www.topgear.com.ph/news/industry-news/dotr-fare-hike-september-28-2026-a6941-20260928",
-        "https://www.sunstar.com.ph/manila/ltfrb-sets-new-puv-rates-effective-sept-28"
+        "https://www.sunstar.com.ph/manila/ltfrb-sets-new-puv-rates-effective-sept-28",
+        "https://ptvnews.ph/ltfrb-releases-new-matrices-for-puv-fare-hikes-effective-sept-28/",
+        "https://www.untvnews.com/news/ltfrb-issues-new-fare-matrix-for-puvs-transport-group-to-launch-nationwide-transport-strike"
       ],
-      "verified": "news reports of the LTFRB/DOTr announcement; not yet checked against the official LTFRB matrix"
+      "verified": "consistent news reports (PTV News, UNTV, SunStar, Top Gear) of the LTFRB/DOTr matrix; the official LTFRB matrix PDF has not been retrieved"
     },
     {
       "id": "ltfrb-2026-09-puj-modern",
@@ -27,9 +29,11 @@
       "supersedesOsmTags": true,
       "sources": [
         "https://www.topgear.com.ph/news/industry-news/dotr-fare-hike-september-28-2026-a6941-20260928",
-        "https://www.sunstar.com.ph/manila/ltfrb-sets-new-puv-rates-effective-sept-28"
+        "https://www.sunstar.com.ph/manila/ltfrb-sets-new-puv-rates-effective-sept-28",
+        "https://ptvnews.ph/ltfrb-releases-new-matrices-for-puv-fare-hikes-effective-sept-28/",
+        "https://www.untvnews.com/news/ltfrb-issues-new-fare-matrix-for-puvs-transport-group-to-launch-nationwide-transport-strike"
       ],
-      "verified": "news reports of the LTFRB/DOTr announcement; not yet checked against the official LTFRB matrix"
+      "verified": "consistent news reports (PTV News, UNTV, SunStar, Top Gear) of the LTFRB/DOTr matrix; the official LTFRB matrix PDF has not been retrieved"
     },
     {
       "id": "ltfrb-2026-09-provincial-ordinary",
@@ -46,14 +50,69 @@
         "https://www.sunstar.com.ph/manila/ltfrb-sets-new-puv-rates-effective-sept-28",
         "https://tnt.abante.com.ph/2026/09/28/ltfrb-itinakda-bagong-pamasahe-sa-mga-puv/news/"
       ],
-      "verified": "news reports of the LTFRB/DOTr announcement; not yet checked against the official LTFRB matrix"
+      "verified": "news reports (SunStar, Abante) of the LTFRB/DOTr matrix; the official LTFRB matrix PDF has not been retrieved"
     }
   ],
   "discounts": {
     "percent": 20,
-    "eligible": ["students", "senior citizens", "persons with disabilities"],
+    "eligible": [
+      "students",
+      "senior citizens",
+      "persons with disabilities"
+    ],
     "note": "Students get the discount throughout enrollment, including weekends and holidays (RA 11314 §4), with a school ID or validated enrollment form. It does not apply to school, shuttle, tourist or chartered services.",
-    "sources": ["https://legacy.senate.gov.ph/republic_acts/ra%2011314.pdf"]
+    "sources": [
+      "https://legacy.senate.gov.ph/republic_acts/ra%2011314.pdf"
+    ]
   },
-  "routes": {}
+  "routes": {
+    "osm-r20586938": {
+      "fare": {
+        "amount": 18,
+        "text": "₱18 first 5 km + ₱2.97/km",
+        "formula": {
+          "base": 18,
+          "baseKm": 5,
+          "perKm": 2.97
+        },
+        "label": "CBRT fare matrix (March 2026)"
+      },
+      "notes": [
+        "Free rides under the DOTr Libreng Sakay program were reported to run for the first year of operations, so the trip may currently be free. Check before riding."
+      ],
+      "source": {
+        "url": "https://mb.com.ph/2026/03/18/cebu-bus-rapid-transit-fares-released",
+        "urls": [
+          "https://mb.com.ph/2026/03/18/cebu-bus-rapid-transit-fares-released",
+          "https://www.sunstar.com.ph/cebu/cbrt-offers-free-rides-for-1-year-as-initial-operations-begin-march-13"
+        ],
+        "note": "Manila Bulletin report of the CBRT fare matrix (based on LTFRB guidelines); not checked against an official DOTr table, and not adjusted for the 28 Sept 2026 fare changes"
+      },
+      "lastVerified": "2026-03-18"
+    },
+    "osm-r20586939": {
+      "fare": {
+        "amount": 18,
+        "text": "₱18 first 5 km + ₱2.97/km",
+        "formula": {
+          "base": 18,
+          "baseKm": 5,
+          "perKm": 2.97
+        },
+        "label": "CBRT fare matrix (March 2026)"
+      },
+      "notes": [
+        "Free rides under the DOTr Libreng Sakay program were reported to run for the first year of operations, so the trip may currently be free. Check before riding."
+      ],
+      "source": {
+        "url": "https://mb.com.ph/2026/03/18/cebu-bus-rapid-transit-fares-released",
+        "urls": [
+          "https://mb.com.ph/2026/03/18/cebu-bus-rapid-transit-fares-released",
+          "https://www.sunstar.com.ph/cebu/cbrt-offers-free-rides-for-1-year-as-initial-operations-begin-march-13"
+        ],
+        "note": "Manila Bulletin report of the CBRT fare matrix (based on LTFRB guidelines); not checked against an official DOTr table, and not adjusted for the 28 Sept 2026 fare changes"
+      },
+      "lastVerified": "2026-03-18"
+    }
+  }
 }

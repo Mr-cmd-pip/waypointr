@@ -2,7 +2,7 @@
   "name": "waypointr",
   "private": true,
   "version": "0.1.0",
-  "description": "WayPointr — Every route to and from Cebu.",
+  "description": "WayPointr \u2014 Every route to and from Cebu.",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,7 +13,8 @@
     "data:fetch": "node scripts/fetch-osm.mjs",
     "data:build": "node scripts/fetch-osm.mjs --offline",
     "icons": "node scripts/make-icons.mjs",
-    "typecheck": "tsc -p jsconfig.json"
+    "typecheck": "tsc -p jsconfig.json",
+    "audit:contrast": "node scripts/contrast-audit.mjs"
   },
   "dependencies": {
     "maplibre-gl": "^6.20.0",
