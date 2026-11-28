@@ -10,6 +10,10 @@ import { legPieces } from '../lib/routeView.js';
 const hasGap = (r, l, data) => legPieces(r, l, data.stopById).some((p) => p.kind === 'gap');
 
 const peso = (n) => `₱${n % 1 ? n.toFixed(2) : n}`;
+const clock = (d) => (d ? d.toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit', hour12: false }) : '');
+const LABELS = { fastest: 'Fastest', 'fewest-transfers': 'Fewest transfers', 'least-walking': 'Least walking' };
+/** Local "YYYY-MM-DDTHH:MM" for <input type="datetime-local">. */
+const localIso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
 /** @param {{option: import('../lib/routing/planner.js').TripOption}} props */
 function FareLine({ option }) {
@@ -57,6 +61,8 @@ function Steps({ option, data }) {
                 {l.stopIds.length - 1} stop{l.stopIds.length === 2 ? '' : 's'} · {formatDistance(l.distM)} · ~{formatDuration(l.min)} + ~{l.waitMin} min wait
                 {' · '}{l.fare != null ? `${peso(l.fare)} est.${r.mode === 'provincial_bus' ? ' (ordinary class)' : ''}` : 'fare unverified'}
               </p>
+              {l.departure && <p className="mt-1 font-medium"><Icon.Clock size={14} className="mr-1 inline" />{l.departure} <span className="font-normal text-[var(--fg-muted)]">(schedule from OSM)</span></p>}
+              {l.traffic && <p className="mt-1 text-[var(--fg-muted)]">Slower than usual: {l.traffic} (estimate)</p>}
               {l.assumed && <p className="mt-1 text-amber-700 dark:text-amber-400">This direction isn’t mapped in OSM; the return trip is assumed.</p>}
               {hasGap(r, l, data) && <p className="mt-1 text-[var(--fg-muted)]">Part of this route isn’t mapped in OSM; the dotted section on the map is approximate.</p>}
               {r.operator && <p className="text-[var(--fg-muted)]">Operator: {r.operator}</p>}
@@ -79,7 +85,7 @@ Steps.propTypes = { option: PropTypes.object.isRequired, data: PropTypes.object.
  *  selected:number, onSelect:(i:number)=>void, favs:any, locateError:string|null,
  * }} props
  */
-export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwap, onModes, picking, onPick, onLocate, result, selected, onSelect, favs, locateError }) {
+export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwap, onModes, departAt, onDepart, picking, onPick, onLocate, result, selected, onSelect, favs, locateError }) {
   const index = data?.locationIndex || [];
   const toggleMode = (m) => onModes(modes.includes(m) ? modes.filter((x) => x !== m) : [...modes, m]);
   const saveEndpoint = (p) => p && favs.togglePlace({ id: `pt-${p.coord.join(',')}`, name: p.name || 'Saved pin', coord: p.coord, kind: 'saved' });
@@ -112,6 +118,23 @@ export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwa
         ))}
       </div>
 
+      <fieldset className="mt-3 flex flex-wrap items-center gap-2">
+        <legend className="sr-only">Departure time</legend>
+        <div role="radiogroup" aria-label="When" className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--bg-muted)] p-1 text-sm">
+          <button type="button" role="radio" aria-checked={!departAt} onClick={() => onDepart(null)}
+            className={`min-h-10 rounded-lg px-3 ${!departAt ? 'bg-[var(--bg)] font-semibold shadow-sm' : 'text-[var(--fg-muted)]'}`}>Leave now</button>
+          <button type="button" role="radio" aria-checked={!!departAt} onClick={() => !departAt && onDepart(localIso(new Date()))}
+            className={`min-h-10 rounded-lg px-3 ${departAt ? 'bg-[var(--bg)] font-semibold shadow-sm' : 'text-[var(--fg-muted)]'}`}>Depart at…</button>
+        </div>
+        {departAt && (
+          <label className="flex items-center gap-2 text-sm">
+            <span className="sr-only">Departure date and time</span>
+            <input type="datetime-local" value={departAt} onChange={(e) => e.target.value && onDepart(e.target.value)}
+              className="h-11 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] px-3" />
+          </label>
+        )}
+      </fieldset>
+
       <div className="mt-5" aria-live="polite">
         {!data || result.status === 'loading' ? (
           <SkeletonList rows={3} />
@@ -133,8 +156,16 @@ export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwa
                 return (
                   <li key={o.signature} className={`rounded-xl border p-3 ${on ? 'border-[var(--fg)]' : 'border-[var(--border)]'}`}>
                     <button type="button" onClick={() => onSelect(i)} aria-expanded={on} className="w-full text-left">
+                      {o.labels?.length > 0 && (
+                        <span className="mb-1.5 flex flex-wrap gap-1.5">
+                          {o.labels.map((lb) => <span key={lb} className="rounded-full bg-[var(--fg)] px-2 py-0.5 text-xs font-semibold text-[var(--bg)]">{LABELS[lb]}</span>)}
+                        </span>
+                      )}
                       <span className="flex items-baseline justify-between gap-2">
-                        <span className="text-lg font-semibold">~{formatDuration(o.totalMin)}</span>
+                        <span>
+                          <span className="text-lg font-semibold">~{formatDuration(o.totalMin)}</span>
+                          {o.departAt && <span className="ml-2 text-sm text-[var(--fg-muted)] tabular-nums">{clock(o.departAt)} → {clock(o.arriveAt)}</span>}
+                        </span>
                         <span className="text-sm font-medium"><FareLine option={o} /></span>
                       </span>
                       <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -160,7 +191,7 @@ export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwa
               })}
             </ul>
             <p className="mt-3 text-xs text-[var(--fg-muted)]">
-              Times are estimates from distance and typical speeds; there are no timetables. Fares are estimated from the LTFRB fare matrix effective 2026-09-28 (jeepneys and ordinary provincial buses; air-con buses charge more), or from OSM tags where no matrix applies. City buses and ferries stay unverified.
+              Times are estimates from distance, typical speeds and assumed rush-hour traffic. Waits use OSM schedules where mapped (some ferries, CEBRT, 11A), otherwise typical waits. Fares are estimated from the LTFRB fare matrix effective 2026-09-28 (jeepneys and ordinary provincial buses; air-con buses charge more), or from OSM tags where no matrix applies. City buses and ferries stay unverified.
               {data.meta.discounts && ` ${data.meta.discounts.eligible.join(', ').replace(/^./, (c) => c.toUpperCase())} get ${data.meta.discounts.percent}% off.`}
             </p>
           </>
@@ -175,4 +206,5 @@ TripPlanner.propTypes = {
   picking: PropTypes.oneOf(['from', 'to', null]), onPick: PropTypes.func.isRequired, onLocate: PropTypes.func.isRequired,
   result: PropTypes.object.isRequired, selected: PropTypes.number.isRequired, onSelect: PropTypes.func.isRequired,
   favs: PropTypes.object.isRequired, locateError: PropTypes.string,
+  departAt: PropTypes.string, onDepart: PropTypes.func.isRequired,
 };

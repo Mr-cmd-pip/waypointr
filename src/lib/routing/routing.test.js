@@ -101,3 +101,39 @@ describe('fares & durations', () => {
     expect(parseDurationMin(null)).toBeNull();
   });
 });
+
+describe('time-aware planning', async () => {
+  const { trafficAt, labelOptions } = await import('./index.js');
+  const mon = (hh, mm = 0) => new Date(2026, 10, 30, hh, mm); // Monday
+
+  it('applies rush-hour traffic to road legs only', () => {
+    expect(trafficAt(mon(8)).factor).toBe(1.5);
+    expect(trafficAt(mon(13)).factor).toBe(1);
+    expect(trafficAt(mon(23)).factor).toBe(0.8);
+    expect(trafficAt(null).factor).toBe(1);
+    const g = buildGraph([A, B], stops);
+    const q = [{ coord: P(0, 0) }, { coord: P(0.0203, 0.02) }];
+    const noon = planTrip(g, ...q, { departAt: mon(13) })[0];
+    const rush = planTrip(g, ...q, { departAt: mon(8) })[0];
+    expect(rush.totalMin).toBeGreaterThan(noon.totalMin);
+    expect(rush.legs.find((l) => l.type === 'ride').traffic).toBe('morning rush hour');
+    expect(noon.arriveAt.getTime()).toBeGreaterThan(mon(13).getTime());
+  });
+
+  it('waits for the next scheduled departure', () => {
+    const ferry = route('f', ['a1', 'a3'], { mode: 'ferry', stopDistM: [0, 2000], schedule: { openingHours: 'Mo 15:00', interval: null, duration: '00:30' } });
+    const g = buildGraph([ferry], stops);
+    const [opt] = planTrip(g, { coord: P(0, 0) }, { coord: P(0.02, 0) }, { departAt: mon(14) }).filter((o) => o.signature !== 'walk');
+    const leg = opt.legs.find((l) => l.type === 'ride');
+    expect(leg.waitMin).toBe(60);
+    expect(leg.departure).toMatch(/Next departure 15:00/);
+    expect(leg.min).toBeCloseTo(30, 0); // OSM duration, no traffic factor
+  });
+
+  it('labels options by what they are best at', () => {
+    const mk = (sig, totalMin, transfers, walkM) => ({ signature: sig, totalMin, transfers, walkM, labels: [] });
+    const list = [mk('a', 30, 2, 400), mk('b', 35, 0, 600), mk('c', 40, 1, 100)];
+    labelOptions(list);
+    expect(list.map((x) => x.labels)).toEqual([['fastest'], ['fewest-transfers'], ['least-walking']]);
+  });
+});

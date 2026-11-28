@@ -7,7 +7,7 @@
  *
  * Edge types
  *  - walk:   foot → foot between stops within `transferRadius`
- *  - board:  foot → ride   (cost = expected wait + transfer penalty)
+ *  - board:  foot → ride   (wait + transfer penalty added per query; see planner.js)
  *  - ride:   ride → ride   along a pattern (cost = in-vehicle time)
  *  - alight: ride → foot   (cost 0)
  *
@@ -30,7 +30,7 @@
  * @property {typeof import('./config.js').DEFAULTS} opts
  */
 import { haversine, GridIndex } from '../geo.js';
-import { DEFAULTS, SPEED_KMH, WAIT_MIN } from './config.js';
+import { DEFAULTS, SPEED_KMH } from './config.js';
 
 /**
  * Parse an OSM `duration` tag ("hh:mm", "h:mm:ss", "mm") into minutes.
@@ -96,8 +96,9 @@ export function buildGraph(routes, stops, options = {}) {
       rideNodes.push({ pattern: p.id, pos });
       adj.push([]);
       const node = base + pos;
-      const wait = WAIT_MIN[r.mode] + opts.transferPenalty + (p.assumed ? opts.assumedReversePenalty : 0);
-      if (pos < p.stopIdx.length - 1) adj[stop].push({ to: node, cost: wait, kind: 'board', dist: 0, pattern: p.id });
+      // board cost here is only the fixed penalty; wait and transfer penalty are added at query time
+      const fixed = p.assumed ? opts.assumedReversePenalty : 0;
+      if (pos < p.stopIdx.length - 1) adj[stop].push({ to: node, cost: fixed, kind: 'board', dist: 0, pattern: p.id });
       if (pos > 0) adj[node].push({ to: stop, cost: 0, kind: 'alight', dist: 0, pattern: p.id });
       if (pos > 0) {
         const d = Math.max(1, p.dist[pos] - p.dist[pos - 1]);
@@ -112,7 +113,7 @@ export function buildGraph(routes, stops, options = {}) {
     for (const { value: j, distance } of grid.within(stops[i].coord, opts.transferRadius)) {
       if (j === i) continue;
       const d = distance * opts.walkDetour;
-      adj[i].push({ to: j, cost: (d / opts.walkSpeed) * opts.walkWeight, kind: 'walk', dist: d, pattern: -1 });
+      adj[i].push({ to: j, cost: d / opts.walkSpeed, kind: 'walk', dist: d, pattern: -1 }); // minutes, unweighted
     }
   }
 

@@ -46,3 +46,21 @@ export const DEFAULTS = {
   /** If origin and destination are this close, offer a walk-only option. */
   walkOnlyMax: 2000,
 };
+
+/**
+ * Road traffic: in-vehicle time multiplier by time of day (weekdays).
+ * Assumed values for Metro Cebu peaks, not measured; ferries are unaffected.
+ * @type {{days:number[], from:string, to:string, factor:number, label:string}[]}
+ */
+export const TRAFFIC = [
+  { days: [0, 1, 2, 3, 4], from: '06:30', to: '09:30', factor: 1.5, label: 'morning rush hour' },
+  { days: [0, 1, 2, 3, 4], from: '16:30', to: '19:30', factor: 1.6, label: 'evening rush hour' },
+  { days: [0, 1, 2, 3, 4, 5, 6], from: '22:00', to: '05:00', factor: 0.8, label: 'light night traffic' },
+];
+
+/** Profiles the planner runs to offer different kinds of options. */
+export const PROFILES = {
+  fastest: {},
+  fewestTransfers: { transferPenalty: 25 },
+  leastWalking: { walkWeight: 4 },
+};

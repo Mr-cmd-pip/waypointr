@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import MapView from './components/MapView.jsx';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+// MapLibre (~300 kB gzip) loads after the panel renders, so lists and search appear first.
+const MapView = lazy(() => import('./components/MapView.jsx'));
 import BottomSheet from './components/BottomSheet.jsx';
 import RouteBrowser from './components/RouteBrowser.jsx';
 import RouteDetail from './components/RouteDetail.jsx';
@@ -60,23 +61,26 @@ export default function App() {
   const planFrom = useMemo(() => decodePoint(loc.params.get('from')), [loc.params]);
   const planTo = useMemo(() => decodePoint(loc.params.get('to')), [loc.params]);
   const planModes = useMemo(() => (loc.params.get('modes') || '').split(',').filter(Boolean), [loc.params]);
+  const planAt = loc.params.get('at'); // local "YYYY-MM-DDTHH:MM", absent = leave now
   const setPlan = useCallback((patch) => {
-    const cur = { from: planFrom, to: planTo, modes: planModes, ...patch };
+    const cur = { from: planFrom, to: planTo, modes: planModes, at: planAt, ...patch };
     navigate(href('plan', null, {
       from: cur.from ? encodePoint(cur.from.coord, cur.from.name) : null,
       to: cur.to ? encodePoint(cur.to.coord, cur.to.name) : null,
       modes: cur.modes.length ? cur.modes.join(',') : null,
+      at: cur.at || null,
     }));
-  }, [planFrom, planTo, planModes]);
+  }, [planFrom, planTo, planModes, planAt]);
 
-  const planKey = view === 'plan' && planFrom && planTo ? `${loc.params.get('from')}|${loc.params.get('to')}|${planModes.join(',')}` : '';
+  const planKey = view === 'plan' && planFrom && planTo ? `${loc.params.get('from')}|${loc.params.get('to')}|${planModes.join(',')}|${planAt || 'now'}` : '';
   useEffect(() => {
     if (!planKey || !data) { setResult({ status: 'idle', options: [] }); return undefined; }
     setResult({ status: 'loading', options: [] });
     setSelected(0);
     // let the skeleton paint before the (synchronous) search
     const t = setTimeout(() => {
-      const options = planTrip(data.getGraph(), planFrom, planTo, { modes: planModes });
+      const departAt = planAt && !Number.isNaN(new Date(planAt).getTime()) ? new Date(planAt) : new Date();
+      const options = planTrip(data.getGraph(), planFrom, planTo, { modes: planModes, departAt });
       setResult({ status: 'done', options });
       if (!desktop && options.length) setSnap('half');
     }, 30);
@@ -189,6 +193,7 @@ export default function App() {
       <TripPlanner data={data} from={planFrom} to={planTo} modes={planModes}
         onFrom={(v) => setPlan({ from: v })} onTo={(v) => setPlan({ to: v })}
         onSwap={() => setPlan({ from: planTo, to: planFrom })} onModes={(m) => setPlan({ modes: m })}
+        departAt={planAt} onDepart={(v) => setPlan({ at: v })}
         picking={picking} onPick={setPicking} onLocate={onLocate}
         result={result} selected={selected} onSelect={setSelected} favs={favs} locateError={locateError} />
     );
@@ -197,6 +202,7 @@ export default function App() {
   else content = <RouteBrowser data={data} query={query} modes={modes} onQuery={setQuery} onModes={setModes} favs={favs} />;
 
   const map = (
+    <Suspense fallback={<div className="skeleton h-full w-full rounded-none" aria-label="Loading map" />}>
     <MapView
       scheme={scheme}
       routes={mapRoutes}
@@ -214,6 +220,7 @@ export default function App() {
       onPlaceClick={onPlaceClick}
       onMapClick={onMapClick}
     />
+    </Suspense>
   );
 
   const pickBanner = picking && (
