@@ -1,0 +1,31 @@
+{
+  "name": "waypointr",
+  "private": true,
+  "version": "0.1.0",
+  "description": "WayPointr — Every route to and from Cebu.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "data:fetch": "node scripts/fetch-osm.mjs",
+    "data:build": "node scripts/fetch-osm.mjs --offline",
+    "icons": "node scripts/make-icons.mjs"
+  },
+  "dependencies": {
+    "maplibre-gl": "^6.20.0",
+    "prop-types": "^15.8.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-react": "^6.3.0",
+    "sharp": "^0.35.5",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,178 @@
+import PropTypes from 'prop-types';
+import { MODES, MODE_META, chipStyle } from '../lib/modes.js';
+import { formatDistance, formatDuration } from '../lib/geo.js';
+import { href } from '../lib/router.js';
+import { Icon, ModeIcon } from './icons.jsx';
+import { FilterChip, ModeBadge, SkeletonList } from './ui.jsx';
+import LocationInput from './LocationInput.jsx';
+import { legPieces } from '../lib/routeView.js';
+
+const hasGap = (r, l, data) => legPieces(r, l, data.stopById).some((p) => p.kind === 'gap');
+
+const peso = (n) => `₱${n % 1 ? n.toFixed(2) : n}`;
+
+/** @param {{option: import('../lib/routing/planner.js').TripOption}} props */
+function FareLine({ option }) {
+  const { amount, complete } = option.fare;
+  const rides = option.legs.filter((l) => l.type === 'ride').length;
+  if (!rides) return <span>Free</span>;
+  if (complete) return <span>{peso(amount)} est.</span>;
+  if (amount != null) return <span>{peso(amount)} + unverified</span>;
+  return <span className="text-[var(--fg-muted)]">Fare unverified</span>;
+}
+FareLine.propTypes = { option: PropTypes.object.isRequired };
+
+function stopName(s) {
+  if (!s) return 'the start';
+  if (s.derived) return s.name ? `the pick-up point ${s.name}` : 'an unmarked pick-up point';
+  return s.name || 'an unnamed stop';
+}
+
+/** Step-by-step instructions for one option. */
+function Steps({ option, data }) {
+  return (
+    <ol className="mt-3 space-y-3 border-t border-[var(--border)] pt-3">
+      {option.legs.map((l, i) => {
+        if (l.type === 'walk') {
+          return (
+            <li key={i} className="flex gap-3">
+              <Icon.Walk className="mt-0.5 text-[var(--fg-muted)]" />
+              <p className="text-sm">
+                Walk {formatDistance(l.distM)} (~{formatDuration(l.min)}) to <strong>{l.to.stopId ? stopName(l.to) : l.to.name || 'your destination'}</strong>
+              </p>
+            </li>
+          );
+        }
+        const r = data.routeById.get(l.routeId);
+        return (
+          <li key={i} className="flex gap-3">
+            <span className="mt-0.5"><ModeBadge mode={r.mode} code={r.code} /></span>
+            <div className="min-w-0 text-sm">
+              <p>
+                Ride <a className="font-semibold underline underline-offset-2" href={href('route', r.groupId, { r: r.id, rev: l.reversed ? 1 : null })}>{r.code ? `${MODE_META[r.mode].label} ${r.code}` : r.name}</a>
+                {r.to || r.from ? ` towards ${l.reversed ? r.from || '…' : r.to || '…'}` : ''}
+              </p>
+              <p className="text-[var(--fg-muted)]">Board at {stopName(l.from)} · get off at {stopName(l.to)}</p>
+              <p className="text-[var(--fg-muted)]">
+                {l.stopIds.length - 1} stop{l.stopIds.length === 2 ? '' : 's'} · {formatDistance(l.distM)} · ~{formatDuration(l.min)} + ~{l.waitMin} min wait
+                {' · '}{l.fare != null ? `${peso(l.fare)} est.${r.mode === 'provincial_bus' ? ' (ordinary class)' : ''}` : 'fare unverified'}
+              </p>
+              {l.assumed && <p className="mt-1 text-amber-700 dark:text-amber-400">This direction isn’t mapped in OSM; the return trip is assumed.</p>}
+              {hasGap(r, l, data) && <p className="mt-1 text-[var(--fg-muted)]">Part of this route isn’t mapped in OSM; the dotted section on the map is approximate.</p>}
+              {r.operator && <p className="text-[var(--fg-muted)]">Operator: {r.operator}</p>}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+Steps.propTypes = { option: PropTypes.object.isRequired, data: PropTypes.object.isRequired };
+
+/**
+ * @param {{
+ *  data: import('../hooks/useTransitData.js').TransitData|null,
+ *  from: any, to: any, modes: string[],
+ *  onFrom:(v:any)=>void, onTo:(v:any)=>void, onSwap:()=>void, onModes:(m:string[])=>void,
+ *  picking: 'from'|'to'|null, onPick:(w:'from'|'to'|null)=>void, onLocate:(w:'from'|'to')=>void,
+ *  result: {status:'idle'|'loading'|'done', options: import('../lib/routing/planner.js').TripOption[]},
+ *  selected:number, onSelect:(i:number)=>void, favs:any, locateError:string|null,
+ * }} props
+ */
+export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwap, onModes, picking, onPick, onLocate, result, selected, onSelect, favs, locateError }) {
+  const index = data?.locationIndex || [];
+  const toggleMode = (m) => onModes(modes.includes(m) ? modes.filter((x) => x !== m) : [...modes, m]);
+  const saveEndpoint = (p) => p && favs.togglePlace({ id: `pt-${p.coord.join(',')}`, name: p.name || 'Saved pin', coord: p.coord, kind: 'saved' });
+  const isSaved = (p) => !!p && favs.isPlaceFav(`pt-${p.coord.join(',')}`);
+
+  return (
+    <div>
+      <h2 className="sr-only">Plan a trip</h2>
+      <div className="relative space-y-2">
+        <LocationInput label="Starting point" letter="A" value={from} index={index} saved={favs.places} onChange={onFrom}
+          onPickOnMap={() => onPick(picking === 'from' ? null : 'from')} picking={picking === 'from'} onLocate={() => onLocate('from')} />
+        <LocationInput label="Destination" letter="B" value={to} index={index} saved={favs.places} onChange={onTo}
+          onPickOnMap={() => onPick(picking === 'to' ? null : 'to')} picking={picking === 'to'} onLocate={() => onLocate('to')} />
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button type="button" onClick={onSwap} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-[var(--fg-muted)] hover:bg-[var(--bg-muted)] hover:text-[var(--fg)]">
+          <Icon.Swap size={16} /> Swap
+        </button>
+        {to && <button type="button" onClick={() => saveEndpoint(to)} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-[var(--fg-muted)] hover:bg-[var(--bg-muted)]">
+          <Icon.Star size={16} filled={isSaved(to)} /> {isSaved(to) ? 'Destination saved' : 'Save destination'}
+        </button>}
+      </div>
+      {locateError && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">{locateError}</p>}
+
+      <div role="group" aria-label="Allowed modes (none selected = all)" className="mt-3 flex flex-wrap gap-2">
+        {MODES.map((m) => (
+          <FilterChip key={m} pressed={modes.includes(m)} onClick={() => toggleMode(m)} style={chipStyle(m)}>
+            <ModeIcon mode={m} size={16} />{MODE_META[m].short}
+          </FilterChip>
+        ))}
+      </div>
+
+      <div className="mt-5" aria-live="polite">
+        {!data || result.status === 'loading' ? (
+          <SkeletonList rows={3} />
+        ) : !from || !to ? (
+          <p className="rounded-xl bg-[var(--bg-subtle)] p-4 text-sm text-[var(--fg-muted)]">
+            Choose a start and a destination: search, tap <Icon.Pin size={14} className="inline" /> to pick on the map, or use your location.
+          </p>
+        ) : result.options.length === 0 ? (
+          <p className="rounded-xl bg-[var(--bg-subtle)] p-4 text-sm">
+            No transit option found. OpenStreetMap may not have the routes serving this area yet. You can help by mapping them.
+          </p>
+        ) : (
+          <>
+            <h3 className="mb-2 text-xs font-semibold tracking-wide text-[var(--fg-muted)] uppercase">{result.options.length} option{result.options.length === 1 ? '' : 's'}</h3>
+            <ul className="space-y-2">
+              {result.options.map((o, i) => {
+                const on = i === selected;
+                const rides = o.legs.filter((l) => l.type === 'ride');
+                return (
+                  <li key={o.signature} className={`rounded-xl border p-3 ${on ? 'border-[var(--fg)]' : 'border-[var(--border)]'}`}>
+                    <button type="button" onClick={() => onSelect(i)} aria-expanded={on} className="w-full text-left">
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className="text-lg font-semibold">~{formatDuration(o.totalMin)}</span>
+                        <span className="text-sm font-medium"><FareLine option={o} /></span>
+                      </span>
+                      <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {rides.length === 0 && <span className="inline-flex items-center gap-1 text-sm"><Icon.Walk size={16} /> Walk</span>}
+                        {rides.map((l, j) => {
+                          const r = data.routeById.get(l.routeId);
+                          return (
+                            <span key={j} className="inline-flex items-center gap-1.5">
+                              {j > 0 && <Icon.Chevron size={14} className="text-[var(--fg-muted)]" />}
+                              <ModeBadge mode={r.mode} code={r.code} />
+                            </span>
+                          );
+                        })}
+                      </span>
+                      <span className="mt-1.5 block text-sm text-[var(--fg-muted)]">
+                        {o.transfers ? `${o.transfers} transfer${o.transfers > 1 ? 's' : ''} · ` : rides.length ? 'Direct · ' : ''}
+                        {formatDistance(o.walkM)} walking
+                      </span>
+                    </button>
+                    {on && <Steps option={o} data={data} />}
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-3 text-xs text-[var(--fg-muted)]">
+              Times are estimates from distance and typical speeds; there are no timetables. Fares are estimated from the LTFRB fare matrix effective 2026-09-28 (jeepneys and ordinary provincial buses; air-con buses charge more), or from OSM tags where no matrix applies. City buses and ferries stay unverified.
+              {data.meta.discounts && ` ${data.meta.discounts.eligible.join(', ').replace(/^./, (c) => c.toUpperCase())} get ${data.meta.discounts.percent}% off.`}
+            </p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+TripPlanner.propTypes = {
+  data: PropTypes.object, from: PropTypes.object, to: PropTypes.object, modes: PropTypes.array.isRequired,
+  onFrom: PropTypes.func.isRequired, onTo: PropTypes.func.isRequired, onSwap: PropTypes.func.isRequired, onModes: PropTypes.func.isRequired,
+  picking: PropTypes.oneOf(['from', 'to', null]), onPick: PropTypes.func.isRequired, onLocate: PropTypes.func.isRequired,
+  result: PropTypes.object.isRequired, selected: PropTypes.number.isRequired, onSelect: PropTypes.func.isRequired,
+  favs: PropTypes.object.isRequired, locateError: PropTypes.string,
+};

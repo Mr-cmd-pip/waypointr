@@ -1,0 +1,62 @@
+import { describe, it, expect } from 'vitest';
+import { directionVariants, sliceLine, legLine, legPieces } from './routeView.js';
+import { haversine } from './geo.js';
+
+const stopById = new Map([
+  ['c', { id: 'c', coord: [123.9019, 10.2929] }], // city centre
+  ['t', { id: 't', coord: [123.91, 10.37] }],    // Talamban-ish
+]);
+const base = { stops: [{ stopId: 'c' }, { stopId: 't' }], from: 'Colon', to: 'Talamban', geometry: [] };
+
+describe('directionVariants', () => {
+  it('PTv1 relation yields both directions from one relation', () => {
+    const v = directionVariants([{ ...base, id: 'r', direction: 'both', reverseMapped: true }], stopById);
+    expect(v.map((x) => [x.label, x.from, x.to, x.status])).toEqual([
+      ['outbound', 'Colon', 'Talamban', 'same-relation'],
+      ['inbound', 'Talamban', 'Colon', 'same-relation'],
+    ]);
+  });
+  it('unmapped returns are flagged', () => {
+    const v = directionVariants([{ ...base, id: 'r', direction: 'outbound', reverseMapped: false }], stopById);
+    expect(v.map((x) => x.status)).toEqual(['mapped', 'unmapped']);
+  });
+  it('two mapped relations give two variants and no synthetic reverse', () => {
+    const v = directionVariants([
+      { ...base, id: 'in', direction: 'inbound', reverseMapped: true, stops: [{ stopId: 't' }, { stopId: 'c' }] },
+      { ...base, id: 'out', direction: 'outbound', reverseMapped: true },
+    ], stopById);
+    expect(v.map((x) => x.key)).toEqual(['out', 'in']);
+  });
+});
+
+describe('leg geometry', () => {
+  const line = [[0, 0], [0.01, 0], [0.02, 0]];
+  it('slices a line by distance', () => {
+    const s = sliceLine(line, 500, 1600);
+    expect(haversine(s[0], [0, 0])).toBeCloseTo(500, -1);
+    expect(haversine(s.at(-1), [0, 0])).toBeCloseTo(1600, -1);
+  });
+  it('follows the road geometry across segments and in either direction', () => {
+    const bend = [[0, 0], [0.005, 0.002], [0.01, 0]]; // a curved street
+    const other = [[1, 1], [1.01, 1]];
+    const stops = new Map([['p', { coord: [0, 0] }], ['q', { coord: [0.01, 0] }]]);
+    const r = { geometry: [other, bend], direction: 'both' };
+    const fwd = legLine(r, { stopIds: ['p', 'q'] }, stops);
+    expect(fwd.some(([x, y]) => x === 0.005 && y === 0.002)).toBe(true); // keeps the bend, not a chord
+    const back = legLine(r, { stopIds: ['q', 'p'] }, stops);
+    expect(back[0]).toEqual([0.01, 0]);
+    expect(back.at(-1)).toEqual([0, 0]);
+  });
+  it('falls back to a straight hop only when no segment passes both stops', () => {
+    const r = { geometry: [line], direction: 'outbound' };
+    const far = new Map([['p', { coord: [5, 5] }], ['q', { coord: [5.01, 5] }]]);
+    expect(legLine(r, { stopIds: ['p', 'q'] }, far)).toEqual([[5, 5], [5.01, 5]]);
+  });
+  it('marks long hops with no route line as gaps', () => {
+    const near = [[0, 0], [0.01, 0]];
+    const stops = new Map([['p', { coord: [0, 0] }], ['q', { coord: [0.01, 0] }], ['z', { coord: [0.05, 0] }]]);
+    const pieces = legPieces({ geometry: [near], direction: 'outbound' }, { stopIds: ['p', 'q', 'z'] }, stops);
+    expect(pieces.map((p) => p.kind)).toEqual(['ride', 'gap']);
+    expect(pieces[1].coords).toEqual([[0.01, 0], [0.05, 0]]);
+  });
+});

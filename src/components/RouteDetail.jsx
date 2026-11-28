@@ -1,0 +1,186 @@
+import { useState } from 'react';
+import PropTypes from 'prop-types';
+import { MODE_META } from '../lib/modes.js';
+import { href } from '../lib/router.js';
+import { correctionUrl } from '../lib/corrections.js';
+import { orderedStops } from '../lib/routeView.js';
+import { Icon } from './icons.jsx';
+import { ExternalLink, ModeBadge, PanelHeader, Section, StarButton, Unverified } from './ui.jsx';
+import LiveStatus from './LiveStatus.jsx';
+
+/**
+ * Fare with its basis (LTFRB matrix rule, OSM tag, or verified override) and discount info.
+ * @param {{fare: import('../data/schema.js').Fare|null, discounts?: any}} props
+ */
+export function FareText({ fare, discounts }) {
+  if (!fare) return <Unverified>Fare unverified</Unverified>;
+  const f = fare.formula;
+  const basis = fare.basis === 'mode-rule'
+    ? <>{fare.label}, effective {fare.effective}</>
+    : fare.basis === 'osm-tag' ? 'as tagged in OSM' : 'verified correction';
+  return (
+    <span className="block space-y-1">
+      <span className="block">
+        {f ? <>₱{f.base} for the first {f.baseKm} km, then ₱{f.perKm.toFixed(2)}/km</> : fare.text}
+      </span>
+      <span className="block text-sm text-[var(--fg-muted)]">
+        {fare.source?.url ? <ExternalLink href={fare.source.url}>{basis}</ExternalLink> : basis}
+      </span>
+      {fare.source?.note && <span className="block text-xs text-[var(--fg-muted)]">Based on {fare.source.note}.</span>}
+      {fare.note && <span className="block text-sm text-[var(--fg-muted)]">{fare.note}</span>}
+      {discounts && (
+        <span className="block text-sm text-[var(--fg-muted)]">
+          {discounts.percent}% off for {discounts.eligible.join(', ')}.
+        </span>
+      )}
+    </span>
+  );
+}
+FareText.propTypes = { fare: PropTypes.object, discounts: PropTypes.object };
+
+/** @param {import('../data/schema.js').Schedule|null} schedule */
+export function ScheduleText({ schedule }) {
+  if (!schedule) return <Unverified>No schedule in OSM</Unverified>;
+  return (
+    <span className="space-y-0.5">
+      {schedule.openingHours && <span className="block">Hours/departures: {schedule.openingHours}</span>}
+      {schedule.interval && <span className="block">Every {schedule.interval}</span>}
+      {schedule.duration && <span className="block">Trip time: {schedule.duration}</span>}
+    </span>
+  );
+}
+ScheduleText.propTypes = { schedule: PropTypes.object };
+
+const STOPS_PREVIEW = 24;
+
+/**
+ * @param {{
+ *  data: import('../hooks/useTransitData.js').TransitData,
+ *  group: import('../lib/search.js').RouteGroup,
+ *  variants: import('../lib/routeView.js').Variant[],
+ *  variant: import('../lib/routeView.js').Variant,
+ *  onFocus: (c:[number, number]) => void,
+ *  favs: any,
+ * }} props
+ */
+export default function RouteDetail({ data, group, variants, variant, onFocus, favs }) {
+  const [showAll, setShowAll] = useState(false);
+  const r = variant.route;
+  const stops = orderedStops(r, variant.reversed, data.stopById);
+  const visible = showAll ? stops : stops.slice(0, STOPS_PREVIEW);
+  const title = variant.from && variant.to ? `${variant.from} → ${variant.to}` : r.name;
+  const fav = favs.isRouteFav(group.id);
+  const tabText = (v) => (v.from && v.to ? `${v.from} → ${v.to}` : v.reversed ? 'Reverse direction' : 'As mapped');
+  const texts = variants.map(tabText);
+  const dupes = new Set(texts.filter((t, i) => texts.indexOf(t) !== i));
+  const mid = r.geometry[0]?.[Math.floor(r.geometry[0].length / 2)] || stops[0]?.stop.coord;
+
+  return (
+    <article aria-labelledby="route-title">
+      <PanelHeader backHref={href('routes')} backLabel="All routes">
+        <div className="flex items-start gap-3">
+          <ModeBadge mode={r.mode} code={r.code} size="lg" />
+          <div className="min-w-0 flex-1">
+            <h2 id="route-title" className="text-xl leading-tight font-semibold">{title}</h2>
+            <p className="mt-0.5 text-sm text-[var(--fg-muted)]">{r.name}</p>
+          </div>
+          <StarButton active={fav} onClick={() => favs.toggleRoute(group.id)} label={fav ? 'Remove from saved' : 'Save route'} />
+        </div>
+      </PanelHeader>
+
+      {/* Direction toggle */}
+      <div role="radiogroup" aria-label="Direction" className="grid gap-1 rounded-xl bg-[var(--bg-muted)] p-1" style={{ gridTemplateColumns: `repeat(${Math.min(variants.length, 2)}, minmax(0,1fr))` }}>
+        {variants.map((v) => {
+          const on = v.key === variant.key;
+          return (
+            <a
+              key={v.key}
+              role="radio"
+              aria-checked={on}
+              href={href('route', group.id, { r: v.route.id, rev: v.reversed ? 1 : null })}
+              className={`flex min-h-12 flex-col justify-center rounded-lg px-3 py-1.5 text-sm ${on ? 'bg-[var(--bg)] font-semibold shadow-sm' : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'}`}
+            >
+              <span className="text-xs tracking-wide uppercase">{v.label === 'outbound' ? 'Outbound' : 'Inbound'}{v.status === 'unmapped' ? ' · not mapped' : ''}</span>
+              <span className="truncate">{tabText(v)}</span>
+              {dupes.has(tabText(v)) && <span className="truncate text-xs text-[var(--fg-muted)]">{v.route.name.replace(/^.*?:\s*/, '')}</span>}
+            </a>
+          );
+        })}
+      </div>
+      {variant.status === 'unmapped' && (
+        <p role="note" className="mt-2 flex gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+          <Icon.Alert size={18} className="text-amber-600 dark:text-amber-400" />
+          The return trip isn’t mapped in OpenStreetMap. Stops are shown in reverse order, but the vehicle may use different streets.
+        </p>
+      )}
+      {variant.status === 'same-relation' && (
+        <p className="mt-2 text-sm text-[var(--fg-muted)]">Both directions share one OSM relation, so the stop order is approximate.</p>
+      )}
+
+      <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-[15px]">
+        <dt className="text-[var(--fg-muted)]">Mode</dt>
+        <dd className="flex flex-wrap items-center gap-2">{MODE_META[r.mode].label}{r.modeSource === 'inferred' && <Unverified>Inferred</Unverified>}</dd>
+        <dt className="text-[var(--fg-muted)]">Operator</dt>
+        <dd>{r.operator || <Unverified />}</dd>
+        <dt className="text-[var(--fg-muted)]">Fare</dt>
+        <dd><FareText fare={r.fare} discounts={data.meta.discounts} /></dd>
+        <dt className="text-[var(--fg-muted)]">Schedule</dt>
+        <dd><ScheduleText schedule={r.schedule} /></dd>
+        <dt className="text-[var(--fg-muted)]">Length</dt>
+        <dd>{r.lengthKm ? `${r.lengthKm} km` : <Unverified />}</dd>
+      </dl>
+
+      <div className="mt-5"><LiveStatus routeId={r.id} /></div>
+
+      <Section title={`Stops (${stops.length})`} aside={r.stopsSource !== 'osm' && <Unverified>{r.stopsSource === 'mixed' ? 'Partly derived' : 'Derived'}</Unverified>}>
+        <ol className="relative ml-2 border-l-2 border-[var(--border)]">
+          {visible.map((s, i) => {
+            const derived = s.stop.derived;
+            const label = s.stop.name ? (derived ? `Pick-up point ${s.stop.name}` : s.stop.name) : derived ? 'Pick-up point' : 'Unnamed stop';
+            return (
+              <li key={`${s.stopId}-${i}`} className="relative">
+                <span aria-hidden className={`absolute top-1/2 -left-[7px] size-3 -translate-y-1/2 rounded-full border-2 bg-[var(--bg)] ${derived ? 'border-dashed border-[var(--fg-muted)]' : 'border-[var(--fg)]'}`} />
+                <button type="button" onClick={() => onFocus(s.stop.coord)} className="flex min-h-11 w-full items-center gap-2 rounded-lg py-1.5 pr-2 pl-5 text-left hover:bg-[var(--bg-subtle)]">
+                  <span className={derived ? 'text-[var(--fg-muted)]' : ''}>{label}</span>
+                  {derived && <span className="ml-auto shrink-0 text-xs text-[var(--fg-muted)]">unofficial</span>}
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+        {stops.length > STOPS_PREVIEW && (
+          <button type="button" onClick={() => setShowAll((x) => !x)} className="mt-2 min-h-11 rounded-lg px-3 text-sm font-medium text-[var(--focus)] hover:bg-[var(--bg-subtle)]">
+            {showAll ? 'Show fewer stops' : `Show all ${stops.length} stops`}
+          </button>
+        )}
+      </Section>
+
+      {r.notes.length > 0 && (
+        <Section title="Data notes">
+          <ul className="list-disc space-y-1.5 pl-5 text-sm text-[var(--fg-muted)]">
+            {r.notes.map((n) => <li key={n}>{n}</li>)}
+          </ul>
+        </Section>
+      )}
+
+      <Section title="Source">
+        <p className="text-sm text-[var(--fg-muted)]">
+          <ExternalLink href={r.source.url}>OpenStreetMap relation {r.source.osmId}</ExternalLink>
+          {' · '}
+          {r.lastVerified ? `last verified/edited ${r.lastVerified}` : 'verification date unknown'}
+        </p>
+        <p className="mt-2 text-sm">
+          <ExternalLink href={correctionUrl({ id: r.id, title: r.name, osmUrl: r.source.url, coord: mid })}>Report a correction</ExternalLink>
+        </p>
+      </Section>
+    </article>
+  );
+}
+RouteDetail.propTypes = {
+  data: PropTypes.object.isRequired,
+  group: PropTypes.object.isRequired,
+  variants: PropTypes.array.isRequired,
+  variant: PropTypes.object.isRequired,
+  onFocus: PropTypes.func.isRequired,
+  favs: PropTypes.object.isRequired,
+};

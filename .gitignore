@@ -1,0 +1,8 @@
+node_modules
+dist
+.DS_Store
+*.local
+data/fetch.log
+# Raw Overpass responses (~6.6 MB). Recreate with `npm run data:fetch`.
+# The generated dataset in public/data/ is committed.
+data/raw/

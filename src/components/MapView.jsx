@@ -1,0 +1,346 @@
+import { useEffect, useRef, useState } from 'react';
+import PropTypes from 'prop-types';
+import * as maplibregl from 'maplibre-gl';
+// Ship MapLibre's worker as a hashed asset (it otherwise resolves next to the
+// bundled chunk, where Vite doesn't emit it).
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import { MODES, MODE_META, modeColors } from '../lib/modes.js';
+import { ModeIcon, modeIconMarkup } from './icons.jsx';
+import { kindLabel } from '../hooks/useTransitData.js';
+
+/**
+ * Basemap: OpenFreeMap vector tiles (OpenStreetMap data, no API key).
+ * Swap these URLs for any MapLibre style.
+ */
+const STYLE = {
+  light: 'https://tiles.openfreemap.org/styles/positron',
+  dark: 'https://tiles.openfreemap.org/styles/dark',
+};
+maplibregl.setWorkerUrl(workerUrl);
+
+const CEBU = /** @type {[number, number]} */ ([123.9, 10.32]);
+const OSM_CREDIT = 'Transit data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL)';
+const EMPTY = { type: 'FeatureCollection', features: [] };
+/** Used when the basemap style can't load (offline, blocked): routes still draw. */
+const FALLBACK_STYLE = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#e9ebee' } }] };
+
+/**
+ * @typedef {Object} MapData
+ * @property {import('../data/schema.js').Route[]} routes        background routes
+ * @property {{route: import('../data/schema.js').Route, stops: {coord:[number, number], name:string|null, derived:boolean}[]}|null} highlight
+ * @property {{kind:'walk'|'ride', mode?:string, coords:[number, number][], label?:string}[]} plan
+ * @property {{coord:[number, number], role:'board'|'alight'}[]} planPoints
+ * @property {{from?:[number, number]|null, to?:[number, number]|null}} endpoints
+ * @property {import('../data/schema.js').Place[]} places
+ * @property {import('../lib/live/adapter.js').VehiclePosition[]} vehicles
+ */
+
+/**
+ * The map. Holds MapLibre imperatively; React only pushes data in.
+ * @param {MapData & {
+ *   scheme: 'light'|'dark',
+ *   picking: 'from'|'to'|null,
+ *   fit: {bounds:[number, number, number, number], key:string}|null,
+ *   focus: {coord:[number, number], key:string}|null,
+ *   padding: {top:number, bottom:number, left:number, right:number},
+ *   onRouteClick: (id:string) => void,
+ *   onPlaceClick: (id:string) => void,
+ *   onMapClick: (coord:[number, number]) => void,
+ * }} props
+ */
+export default function MapView(props) {
+  const el = useRef(/** @type {HTMLDivElement|null} */ (null));
+  const mapRef = useRef(/** @type {maplibregl.Map|null} */ (null));
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  const [ready, setReady] = useState(0); // bumps on every style load
+  const placeMarkers = useRef(/** @type {maplibregl.Marker[]} */ ([]));
+  const endpointMarkers = useRef(/** @type {Record<string, maplibregl.Marker>} */ ({}));
+  const [failed, setFailed] = useState(false);
+
+  /* ---- create map once ---- */
+  useEffect(() => {
+    const map = new maplibregl.Map({
+      container: /** @type {HTMLDivElement} */ (el.current),
+      style: STYLE[propsRef.current.scheme],
+      center: CEBU,
+      zoom: 11.3,
+      minZoom: 6,
+      maxBounds: [[121.5, 8.5], [126.5, 12.8]],
+      attributionControl: false,
+      dragRotate: false,
+      pitchWithRotate: false,
+    });
+    map.touchZoomRotate.disableRotation();
+    map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: OSM_CREDIT }), 'bottom-right');
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: false }), 'top-right');
+    map.getCanvas().setAttribute('aria-label', 'Transit map of Cebu. Use arrow keys to pan and plus or minus to zoom.');
+    map.on('style.load', () => {
+      addLayers(map);
+      setReady((n) => n + 1);
+    });
+    // If the basemap style can't load, switch to a blank style so our layers still render.
+    let styleLoaded = false;
+    map.once('style.load', () => { styleLoaded = true; });
+    const fallback = () => {
+      if (styleLoaded) return;
+      styleLoaded = true;
+      setFailed(true);
+      map.setStyle(/** @type {any} */ (FALLBACK_STYLE));
+    };
+    const timer = setTimeout(fallback, 8000);
+    map.on('error', (e) => {
+      const msg = String(e?.error?.message || '');
+      if (!styleLoaded && (/style|fetch|Failed/i.test(msg) || e?.error?.status)) fallback();
+    });
+    map.once('remove', () => clearTimeout(timer));
+
+    const hitLayers = ['routes-hit', 'hl-line'];
+    map.on('click', (e) => {
+      const p = propsRef.current;
+      if (p.picking) {
+        p.onMapClick([e.lngLat.lng, e.lngLat.lat]);
+        return;
+      }
+      const box = [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]];
+      const f = map.queryRenderedFeatures(/** @type {any} */ (box), { layers: hitLayers.filter((l) => map.getLayer(l)) });
+      if (f.length) p.onRouteClick(String(f[0].properties.id));
+    });
+    map.on('mousemove', (e) => {
+      if (propsRef.current.picking) { map.getCanvas().style.cursor = 'crosshair'; return; }
+      const box = [[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]];
+      const f = map.queryRenderedFeatures(/** @type {any} */ (box), { layers: hitLayers.filter((l) => map.getLayer(l)) });
+      map.getCanvas().style.cursor = f.length ? 'pointer' : '';
+    });
+    map.on('zoomend', () => updateMarkerVisibility(map, placeMarkers.current));
+    mapRef.current = map;
+    return () => map.remove();
+  }, []);
+
+  /* ---- theme ---- */
+  const firstScheme = useRef(true);
+  useEffect(() => {
+    if (firstScheme.current) { firstScheme.current = false; return; }
+    // diff:false forces a full reload so 'style.load' fires and our layers are re-added
+    mapRef.current?.setStyle(STYLE[props.scheme], { diff: false });
+  }, [props.scheme]);
+
+  /* ---- data → sources ---- */
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !map.getSource('routes')) return;
+    const colors = modeColors();
+    map.setPaintProperty('routes-line', 'line-color', colorExpr(colors));
+    map.setPaintProperty('routes-ferry', 'line-color', colorExpr(colors));
+    const dim = !!(props.highlight || props.plan.length);
+    map.setPaintProperty('routes-line', 'line-opacity', dim ? 0.18 : 0.75);
+    map.setPaintProperty('routes-ferry', 'line-opacity', dim ? 0.18 : 0.75);
+    /** @type {any} */ (map.getSource('routes')).setData(routesFC(props.routes));
+
+    const hl = props.highlight;
+    const hlColor = hl ? colors[hl.route.mode] : '#000';
+    for (const id of ['hl-line', 'hl-ferry']) map.setPaintProperty(id, 'line-color', hlColor);
+    map.setPaintProperty('hl-stops', 'circle-stroke-color', hlColor);
+    if (map.getLayer('hl-arrows')) map.setPaintProperty('hl-arrows', 'text-color', hlColor);
+    /** @type {any} */ (map.getSource('hl')).setData(hl ? routesFC([hl.route]) : EMPTY);
+    /** @type {any} */ (map.getSource('hl-stops')).setData(hl ? {
+      type: 'FeatureCollection',
+      features: hl.stops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: s.coord }, properties: { name: s.name || '', derived: s.derived } })),
+    } : EMPTY);
+
+    /** @type {any} */ (map.getSource('plan')).setData({
+      type: 'FeatureCollection',
+      features: props.plan.map((l) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: l.coords }, properties: { kind: l.kind, mode: l.mode || '', color: l.mode ? colors[l.mode] : '#888', label: l.label || '' } })),
+    });
+    /** @type {any} */ (map.getSource('plan-points')).setData({
+      type: 'FeatureCollection',
+      features: props.planPoints.map((p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: p.coord }, properties: { role: p.role } })),
+    });
+    /** @type {any} */ (map.getSource('vehicles')).setData({
+      type: 'FeatureCollection',
+      features: props.vehicles.map((v) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: v.coord }, properties: { id: v.vehicleId } })),
+    });
+  }, [ready, props.routes, props.highlight, props.plan, props.planPoints, props.vehicles, props.scheme]);
+
+  /* ---- terminals & ports as accessible HTML markers ---- */
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    placeMarkers.current.forEach((m) => m.remove());
+    placeMarkers.current = props.places.map((p) => {
+      const btn = document.createElement('button');
+      const ferry = p.kind === 'ferry_terminal' || p.kind === 'port';
+      btn.type = 'button';
+      btn.className = 'wp-marker';
+      btn.dataset.featured = String(!!p.featured);
+      btn.setAttribute('aria-label', `${p.name}, ${kindLabel(p.kind)}`);
+      btn.title = p.name;
+      btn.innerHTML = `<span style="display:grid;place-items:center;width:${p.featured ? 30 : 24}px;height:${p.featured ? 30 : 24}px;border-radius:${ferry ? '50%' : '7px'};background:var(--bg);color:var(--m-${ferry ? 'ferry' : 'provincial_bus'});border:2px solid currentColor;box-shadow:0 1px 3px rgb(0 0 0/.25)">${ferry ? modeIconMarkup.ferry : modeIconMarkup.bus}</span>`;
+      btn.addEventListener('click', (e) => { e.stopPropagation(); propsRef.current.onPlaceClick(p.id); });
+      return new maplibregl.Marker({ element: btn }).setLngLat(p.coord).addTo(map);
+    });
+    updateMarkerVisibility(map, placeMarkers.current);
+  }, [props.places]);
+
+  /* ---- origin / destination ---- */
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    for (const role of /** @type {const} */ (['from', 'to'])) {
+      const c = props.endpoints[role];
+      const existing = endpointMarkers.current[role];
+      if (!c) { existing?.remove(); delete endpointMarkers.current[role]; continue; }
+      if (existing) { existing.setLngLat(c); continue; }
+      const div = document.createElement('div');
+      div.setAttribute('aria-hidden', 'true');
+      div.innerHTML = `<span style="display:grid;place-items:center;width:28px;height:28px;border-radius:50%;font:700 13px/1 var(--font-sans);color:#fff;background:${role === 'from' ? '#111827' : '#e5484d'};border:3px solid #fff;box-shadow:0 1px 4px rgb(0 0 0/.35)">${role === 'from' ? 'A' : 'B'}</span>`;
+      endpointMarkers.current[role] = new maplibregl.Marker({ element: div }).setLngLat(c).addTo(map);
+    }
+  }, [props.endpoints.from, props.endpoints.to]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ---- camera ---- */
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !props.fit) return;
+    const [a, b, c, d] = props.fit.bounds;
+    map.fitBounds([[a, b], [c, d]], { padding: pad(props.padding), maxZoom: 15.5, duration: reduceMotion() ? 0 : 700 });
+  }, [props.fit?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !props.focus) return;
+    map.easeTo({ center: props.focus.coord, zoom: Math.max(map.getZoom(), 15.5), padding: pad(props.padding), duration: reduceMotion() ? 0 : 500 });
+  }, [props.focus?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div className="relative h-full w-full">
+      <div ref={el} className="h-full w-full" />
+      <Legend />
+      {failed && (
+        <p role="status" className="absolute top-3 left-1/2 -translate-x-1/2 rounded-lg bg-[var(--bg)] px-3 py-2 text-sm shadow">
+          Basemap unavailable (offline?). Routes are still shown.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Mode legend: icon + label + line sample (ferry dashed), so colour is never the only cue. */
+function Legend() {
+  const [open, setOpen] = useState(() => matchMedia('(min-width: 900px)').matches);
+  return (
+    <div className="absolute top-3 left-3 z-[1] max-w-[13rem] rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm shadow-sm">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex min-h-10 w-full items-center justify-between gap-3 px-3 font-medium">
+        Legend <span aria-hidden className="text-[var(--fg-muted)]">{open ? '–' : '+'}</span>
+      </button>
+      {open && (
+        <ul className="space-y-1.5 px-3 pb-3">
+          {MODES.map((m) => (
+            <li key={m} className="flex items-center gap-2">
+              <svg width="26" height="8" aria-hidden="true"><line x1="1" y1="4" x2="25" y2="4" stroke={`var(--m-${m})`} strokeWidth="3.5" strokeLinecap="round" strokeDasharray={m === 'ferry' ? '5 4' : undefined} /></svg>
+              <ModeIcon mode={m} size={15} className="text-[var(--fg-muted)]" />
+              <span>{MODE_META[m].label}</span>
+            </li>
+          ))}
+          <li className="flex items-center gap-2 pt-1 text-[var(--fg-muted)]"><span className="grid size-[18px] place-items-center rounded-[5px] border-2 border-[var(--m-provincial_bus)]" aria-hidden /> Bus terminal</li>
+          <li className="flex items-center gap-2 text-[var(--fg-muted)]"><span className="grid size-[18px] place-items-center rounded-full border-2 border-[var(--m-ferry)]" aria-hidden /> Port / ferry terminal</li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
+MapView.propTypes = {
+  scheme: PropTypes.oneOf(['light', 'dark']).isRequired,
+  routes: PropTypes.array.isRequired,
+  highlight: PropTypes.object,
+  plan: PropTypes.array.isRequired,
+  planPoints: PropTypes.array.isRequired,
+  endpoints: PropTypes.object.isRequired,
+  places: PropTypes.array.isRequired,
+  vehicles: PropTypes.array.isRequired,
+  picking: PropTypes.oneOf(['from', 'to', null]),
+  fit: PropTypes.object,
+  focus: PropTypes.object,
+  padding: PropTypes.object.isRequired,
+  onRouteClick: PropTypes.func.isRequired,
+  onPlaceClick: PropTypes.func.isRequired,
+  onMapClick: PropTypes.func.isRequired,
+};
+
+/* ------------------------------------------------------------------ */
+
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const pad = (p) => ({ top: p.top + 40, bottom: p.bottom + 40, left: p.left + 40, right: p.right + 60 });
+
+function colorExpr(colors) {
+  return ['match', ['get', 'mode'], ...Object.entries(colors).flat(), '#888'];
+}
+
+/** @param {import('../data/schema.js').Route[]} routes */
+function routesFC(routes) {
+  return {
+    type: 'FeatureCollection',
+    features: routes.map((r) => ({
+      type: 'Feature',
+      geometry: { type: 'MultiLineString', coordinates: r.geometry },
+      properties: { id: r.id, mode: r.mode, code: r.code || '' },
+    })),
+  };
+}
+
+function updateMarkerVisibility(map, markers) {
+  const z = map.getZoom();
+  for (const m of markers) {
+    const el = m.getElement();
+    const show = el.dataset.featured === 'true' ? z >= 10 : z >= 12.5;
+    el.style.visibility = show ? 'visible' : 'hidden';
+    el.tabIndex = show ? 0 : -1;
+  }
+}
+
+/** Our layers, re-added after every style change. @param {maplibregl.Map} map */
+function addLayers(map) {
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#fff';
+  const casing = resolve(bg);
+  const font = ['Noto Sans Regular'];
+  const hasGlyphs = !!map.getStyle().glyphs; // the offline fallback style has none
+  for (const id of ['routes', 'hl', 'hl-stops', 'plan', 'plan-points', 'vehicles']) map.addSource(id, { type: 'geojson', data: EMPTY });
+  const w = (a, b) => ['interpolate', ['linear'], ['zoom'], 10, a, 16, b];
+
+  map.addLayer({ id: 'routes-line', type: 'line', source: 'routes', filter: ['!=', ['get', 'mode'], 'ferry'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': w(1.4, 3.5), 'line-opacity': 0.75 } });
+  map.addLayer({ id: 'routes-ferry', type: 'line', source: 'routes', filter: ['==', ['get', 'mode'], 'ferry'], paint: { 'line-width': w(1.6, 3), 'line-dasharray': [2, 1.5], 'line-opacity': 0.75 } });
+  if (hasGlyphs) map.addLayer({ id: 'routes-codes', type: 'symbol', source: 'routes', minzoom: 13.5, layout: { 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-field': ['get', 'code'], 'text-font': font, 'text-size': 11, 'text-padding': 4 }, paint: { 'text-color': resolve('var(--fg)'), 'text-halo-color': casing, 'text-halo-width': 2 } });
+  map.addLayer({ id: 'routes-hit', type: 'line', source: 'routes', paint: { 'line-width': 14, 'line-opacity': 0 } });
+
+  map.addLayer({ id: 'hl-casing', type: 'line', source: 'hl', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': casing, 'line-width': w(7, 11) } });
+  map.addLayer({ id: 'hl-line', type: 'line', source: 'hl', filter: ['!=', ['get', 'mode'], 'ferry'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': w(4, 6.5) } });
+  map.addLayer({ id: 'hl-ferry', type: 'line', source: 'hl', filter: ['==', ['get', 'mode'], 'ferry'], paint: { 'line-width': w(3.5, 5), 'line-dasharray': [2, 1.2] } });
+  if (hasGlyphs) map.addLayer({ id: 'hl-arrows', type: 'symbol', source: 'hl', layout: { 'symbol-placement': 'line', 'symbol-spacing': 90, 'text-field': '›', 'text-font': font, 'text-size': 22, 'text-keep-upright': false, 'text-allow-overlap': true }, paint: { 'text-halo-color': casing, 'text-halo-width': 1.5 } });
+  map.addLayer({ id: 'hl-stops', type: 'circle', source: 'hl-stops', paint: {
+    'circle-radius': ['case', ['get', 'derived'], 2.6, 4.5],
+    'circle-color': casing,
+    'circle-stroke-width': ['case', ['get', 'derived'], 1.5, 2.5],
+  } });
+  if (hasGlyphs) map.addLayer({ id: 'hl-stop-labels', type: 'symbol', source: 'hl-stops', minzoom: 14, filter: ['!', ['get', 'derived']], layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true }, paint: { 'text-color': resolve('var(--fg)'), 'text-halo-color': casing, 'text-halo-width': 1.5 } });
+
+  map.addLayer({ id: 'plan-casing', type: 'line', source: 'plan', filter: ['==', ['get', 'kind'], 'ride'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': casing, 'line-width': w(8, 11) } });
+  map.addLayer({ id: 'plan-ride', type: 'line', source: 'plan', filter: ['all', ['==', ['get', 'kind'], 'ride'], ['!=', ['get', 'mode'], 'ferry']], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': w(5, 7) } });
+  map.addLayer({ id: 'plan-ferry', type: 'line', source: 'plan', filter: ['==', ['get', 'mode'], 'ferry'], paint: { 'line-color': ['get', 'color'], 'line-width': w(4.5, 6), 'line-dasharray': [2, 1.2] } });
+  // sections where OSM has no route line: thin dotted, clearly not a road path
+  map.addLayer({ id: 'plan-gap', type: 'line', source: 'plan', filter: ['==', ['get', 'kind'], 'gap'], layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 2.5, 'line-opacity': 0.8, 'line-dasharray': [0.1, 2.2] } });
+  map.addLayer({ id: 'plan-walk', type: 'line', source: 'plan', filter: ['==', ['get', 'kind'], 'walk'], layout: { 'line-cap': 'round' }, paint: { 'line-color': resolve('var(--fg-muted)'), 'line-width': 3.5, 'line-dasharray': [0.1, 1.8] } });
+  if (hasGlyphs) map.addLayer({ id: 'plan-labels', type: 'symbol', source: 'plan', filter: ['==', ['get', 'kind'], 'ride'], layout: { 'symbol-placement': 'line-center', 'text-field': ['get', 'label'], 'text-font': font, 'text-size': 13 }, paint: { 'text-color': resolve('var(--fg)'), 'text-halo-color': casing, 'text-halo-width': 2 } });
+  map.addLayer({ id: 'plan-points', type: 'circle', source: 'plan-points', paint: { 'circle-radius': 6, 'circle-color': casing, 'circle-stroke-width': 3, 'circle-stroke-color': resolve('var(--fg)') } });
+  map.addLayer({ id: 'vehicles', type: 'circle', source: 'vehicles', paint: { 'circle-radius': 7, 'circle-color': '#e5484d', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } });
+}
+
+function resolve(value) {
+  const s = document.createElement('span');
+  s.style.color = value;
+  document.body.appendChild(s);
+  const c = getComputedStyle(s).color;
+  s.remove();
+  return c;
+}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>WayPointr — Every route to and from Cebu.</title>
+    <meta name="description" content="WayPointr: find jeepney, bus and ferry routes to and from Cebu. Every route to and from Cebu." />
+    <meta name="application-name" content="WayPointr" />
+    <meta name="apple-mobile-web-app-title" content="WayPointr" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0d12" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // FOUC prevention only: apply a stored light/dark override (absent = follow system).
+      try { var t = localStorage.getItem('waypointr:color-scheme'); if (t) document.querySelector('meta[name="color-scheme"]').content = t; } catch (e) {}
+    </script>
+    <meta property="og:title" content="WayPointr" />
+    <meta property="og:description" content="Every route to and from Cebu." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="./icons/icon-512.png" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="preload" href="./data/routes.json" as="fetch" crossorigin />
+  </head>
+  <body>
+    <noscript>WayPointr needs JavaScript to show the transit map.</noscript>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

@@ -1,0 +1,280 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import MapView from './components/MapView.jsx';
+import BottomSheet from './components/BottomSheet.jsx';
+import RouteBrowser from './components/RouteBrowser.jsx';
+import RouteDetail from './components/RouteDetail.jsx';
+import TripPlanner from './components/TripPlanner.jsx';
+import { PlacesList, PlaceDetail, SavedView } from './components/Places.jsx';
+import { Brand, Footer, SectionNav, ThemeToggle } from './components/Chrome.jsx';
+import { SkeletonList } from './components/ui.jsx';
+import { useTransitData } from './hooks/useTransitData.js';
+import { useHashLocation, navigate } from './hooks/useHashLocation.js';
+import { useColorScheme } from './hooks/useColorScheme.js';
+import { useMediaQuery } from './hooks/useMediaQuery.js';
+import { useFavorites } from './hooks/useFavorites.js';
+import { useLiveVehicles } from './hooks/useLiveVehicles.js';
+import { href, encodePoint, decodePoint } from './lib/router.js';
+import { filterGroups } from './lib/search.js';
+import { directionVariants, orderedStops, legPieces, boundsOf } from './lib/routeView.js';
+import { planTrip } from './lib/routing/index.js';
+
+/** Metro Cebu (Talisay – Liloan – Mactan), the default view. */
+const METRO_CEBU = /** @type {[number, number, number, number]} */ ([123.84, 10.24, 124.0, 10.40]);
+
+const TAB_OF = { routes: 'routes', route: 'routes', plan: 'plan', places: 'places', place: 'places', saved: 'saved' };
+
+export default function App() {
+  const { data, error } = useTransitData();
+  const loc = useHashLocation();
+  const { scheme, toggle } = useColorScheme();
+  const desktop = useMediaQuery('(min-width: 900px)');
+  const favs = useFavorites();
+
+  const [query, setQuery] = useState('');
+  const [modes, setModes] = useState(/** @type {Set<string>} */ (new Set()));
+  const [snap, setSnap] = useState(/** @type {'peek'|'half'|'full'} */ ('half'));
+  const [sheetH, setSheetH] = useState(0);
+  const [picking, setPicking] = useState(/** @type {'from'|'to'|null} */ (null));
+  const [focus, setFocus] = useState(/** @type {{coord:[number, number], key:string}|null} */ (null));
+  const [selected, setSelected] = useState(0);
+  const [locateError, setLocateError] = useState(/** @type {string|null} */ (null));
+  const [result, setResult] = useState({ status: 'idle', options: [] });
+
+  const view = TAB_OF[loc.view] ? loc.view : 'routes';
+  const tab = TAB_OF[view];
+
+  /* ---------- route detail ---------- */
+  const group = view === 'route' && data ? data.groupById.get(loc.id) : null;
+  const variants = useMemo(() => (group && data ? directionVariants(group.routes, data.stopById) : []), [group, data]);
+  const variant = useMemo(() => {
+    if (!variants.length) return null;
+    const key = `${loc.params.get('r') || ''}${loc.params.get('rev') ? '~rev' : ''}`;
+    return variants.find((v) => v.key === key) || variants[0];
+  }, [variants, loc.params]);
+  const live = useLiveVehicles(variant?.route.id || null);
+
+  /* ---------- place detail ---------- */
+  const place = view === 'place' && data ? data.placeById.get(loc.id) : null;
+
+  /* ---------- trip plan (state lives in the URL) ---------- */
+  const planFrom = useMemo(() => decodePoint(loc.params.get('from')), [loc.params]);
+  const planTo = useMemo(() => decodePoint(loc.params.get('to')), [loc.params]);
+  const planModes = useMemo(() => (loc.params.get('modes') || '').split(',').filter(Boolean), [loc.params]);
+  const setPlan = useCallback((patch) => {
+    const cur = { from: planFrom, to: planTo, modes: planModes, ...patch };
+    navigate(href('plan', null, {
+      from: cur.from ? encodePoint(cur.from.coord, cur.from.name) : null,
+      to: cur.to ? encodePoint(cur.to.coord, cur.to.name) : null,
+      modes: cur.modes.length ? cur.modes.join(',') : null,
+    }));
+  }, [planFrom, planTo, planModes]);
+
+  const planKey = view === 'plan' && planFrom && planTo ? `${loc.params.get('from')}|${loc.params.get('to')}|${planModes.join(',')}` : '';
+  useEffect(() => {
+    if (!planKey || !data) { setResult({ status: 'idle', options: [] }); return undefined; }
+    setResult({ status: 'loading', options: [] });
+    setSelected(0);
+    // let the skeleton paint before the (synchronous) search
+    const t = setTimeout(() => {
+      const options = planTrip(data.getGraph(), planFrom, planTo, { modes: planModes });
+      setResult({ status: 'done', options });
+      if (!desktop && options.length) setSnap('half');
+    }, 30);
+    return () => clearTimeout(t);
+  }, [planKey, data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const option = result.options[selected] || null;
+
+  /* ---------- map inputs ---------- */
+  const mapRoutes = useMemo(() => {
+    if (!data) return [];
+    if (view === 'routes' || view === 'route') return filterGroups(data.groups, query, modes).flatMap((g) => g.routes);
+    if (view === 'place' && place) return place.routeIds.map((id) => data.routeById.get(id)).filter(Boolean);
+    if (view === 'saved') return favs.routes.flatMap((id) => data.groupById.get(id)?.routes || []);
+    return [];
+  }, [data, view, query, modes, place, favs.routes]);
+
+  const highlight = useMemo(() => {
+    if (!variant || !data) return null;
+    const r = variant.route;
+    const route = variant.reversed ? { ...r, geometry: r.geometry.map((l) => l.slice().reverse()).reverse() } : r;
+    return { route, stops: orderedStops(r, variant.reversed, data.stopById).map((s) => s.stop) };
+  }, [variant, data]);
+
+  const planLines = useMemo(() => {
+    if (!option || !data) return { lines: [], points: [] };
+    const lines = [];
+    const points = [];
+    for (const l of option.legs) {
+      if (l.type === 'walk') lines.push({ kind: 'walk', coords: [l.from.coord, l.to.coord] });
+      else {
+        const r = data.routeById.get(l.routeId);
+        for (const p of legPieces(r, l, data.stopById)) lines.push({ kind: p.kind, mode: r.mode, coords: p.coords, label: p.kind === 'ride' ? r.code || '' : '' });
+        points.push({ coord: l.from.coord, role: 'board' }, { coord: l.to.coord, role: 'alight' });
+      }
+    }
+    return { lines, points };
+  }, [option, data]);
+
+  const fit = useMemo(() => {
+    if (highlight) return { bounds: highlight.route.bbox, key: `r:${variant.key}` };
+    if (place) return { bounds: [place.coord[0] - 0.012, place.coord[1] - 0.012, place.coord[0] + 0.012, place.coord[1] + 0.012], key: `p:${place.id}` };
+    if (view === 'plan' && planLines.lines.length) return { bounds: boundsOf(planLines.lines.map((l) => l.coords)), key: `o:${planKey}:${selected}` };
+    if (view === 'plan' && (planFrom || planTo)) {
+      const pts = [planFrom?.coord, planTo?.coord].filter(Boolean);
+      const b = boundsOf([pts]);
+      return b && { bounds: [b[0] - 0.005, b[1] - 0.005, b[2] + 0.005, b[3] + 0.005], key: `e:${pts.flat().join(',')}` };
+    }
+    if (view === 'routes') return { bounds: METRO_CEBU, key: 'home' };
+    return null;
+  }, [highlight, variant, place, view, planLines, planKey, selected, planFrom, planTo]);
+
+  /* ---------- mobile sheet behaviour ---------- */
+  useEffect(() => {
+    if (desktop) return;
+    if (view === 'route' || view === 'place') setSnap('half');
+  }, [view, loc.id, desktop]);
+  useEffect(() => { if (picking && !desktop) setSnap('peek'); }, [picking, desktop]);
+  useEffect(() => {
+    if (!picking) return undefined;
+    const esc = (e) => e.key === 'Escape' && setPicking(null);
+    addEventListener('keydown', esc);
+    return () => removeEventListener('keydown', esc);
+  }, [picking]);
+
+  /* ---------- handlers ---------- */
+  const onRouteClick = useCallback((id) => {
+    const r = data?.routeById.get(id);
+    if (r) navigate(href('route', r.groupId, { r: r.id }));
+  }, [data]);
+  const onPlaceClick = useCallback((id) => navigate(href('place', id)), []);
+  const onMapClick = useCallback((coord) => {
+    if (!picking) return;
+    setPlan({ [picking]: { coord, name: 'Dropped pin' } });
+    setPicking(null);
+    if (!desktop) setSnap('half');
+  }, [picking, setPlan, desktop]);
+  const onLocate = useCallback((which) => {
+    setLocateError(null);
+    if (!navigator.geolocation) { setLocateError('Location is not available in this browser.'); return; }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => setPlan({ [which]: { coord: [pos.coords.longitude, pos.coords.latitude], name: 'My location' } }),
+      () => setLocateError('Couldn’t get your location. Check location permissions, or pick a point on the map.'),
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  }, [setPlan]);
+  const onFocus = useCallback((coord) => {
+    setFocus({ coord, key: `${coord.join(',')}:${Date.now()}` });
+    if (!desktop) setSnap('half');
+  }, [desktop]);
+
+  /* ---------- panel content ---------- */
+  let content;
+  if (error) {
+    content = (
+      <div role="alert" className="rounded-xl border border-[var(--border)] p-4">
+        <p className="font-semibold">Couldn’t load route data.</p>
+        <p className="mt-1 text-sm text-[var(--fg-muted)]">{error.message}</p>
+        <button type="button" onClick={() => location.reload()} className="mt-3 min-h-11 rounded-lg bg-[var(--fg)] px-4 font-medium text-[var(--bg)]">Try again</button>
+      </div>
+    );
+  } else if (view === 'route') {
+    content = !data ? <SkeletonList /> : group && variant ? (
+      <RouteDetail data={data} group={group} variants={variants} variant={variant} onFocus={onFocus} favs={favs} />
+    ) : <NotFound what="route" back={href('routes')} />;
+  } else if (view === 'place') {
+    content = !data ? <SkeletonList /> : place ? <PlaceDetail data={data} place={place} favs={favs} /> : <NotFound what="place" back={href('places')} />;
+  } else if (view === 'plan') {
+    content = (
+      <TripPlanner data={data} from={planFrom} to={planTo} modes={planModes}
+        onFrom={(v) => setPlan({ from: v })} onTo={(v) => setPlan({ to: v })}
+        onSwap={() => setPlan({ from: planTo, to: planFrom })} onModes={(m) => setPlan({ modes: m })}
+        picking={picking} onPick={setPicking} onLocate={onLocate}
+        result={result} selected={selected} onSelect={setSelected} favs={favs} locateError={locateError} />
+    );
+  } else if (view === 'places') content = <PlacesList data={data} />;
+  else if (view === 'saved') content = <SavedView data={data} favs={favs} />;
+  else content = <RouteBrowser data={data} query={query} modes={modes} onQuery={setQuery} onModes={setModes} favs={favs} />;
+
+  const map = (
+    <MapView
+      scheme={scheme}
+      routes={mapRoutes}
+      highlight={highlight}
+      plan={planLines.lines}
+      planPoints={planLines.points}
+      endpoints={{ from: view === 'plan' ? planFrom?.coord : null, to: view === 'plan' ? planTo?.coord : null }}
+      places={data?.places || []}
+      vehicles={live.vehicles}
+      picking={picking}
+      fit={fit}
+      focus={focus}
+      padding={desktop ? { top: 0, bottom: 0, left: 0, right: 0 } : { top: 0, bottom: sheetH, left: 0, right: 0 }}
+      onRouteClick={onRouteClick}
+      onPlaceClick={onPlaceClick}
+      onMapClick={onMapClick}
+    />
+  );
+
+  const pickBanner = picking && (
+    <div role="status" className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 rounded-full bg-[var(--fg)] py-2 pr-2 pl-4 text-sm font-medium text-[var(--bg)] shadow-lg">
+      Tap the map to set the {picking === 'from' ? 'starting point' : 'destination'}
+      <button type="button" onClick={() => setPicking(null)} className="min-h-9 rounded-full bg-[var(--bg)] px-3 text-[var(--fg)]">Cancel</button>
+    </div>
+  );
+
+  if (desktop) {
+    return (
+      <div className="flex h-full">
+        <a href="#panel" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded focus:bg-[var(--bg)] focus:p-2">Skip to panel</a>
+        <aside className="flex h-full w-[420px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg)]">
+          <header className="flex items-center justify-between px-5 pt-4 pb-3">
+            <Brand />
+            <ThemeToggle scheme={scheme} onToggle={toggle} />
+          </header>
+          <div className="px-5 pb-3"><SectionNav current={tab} /></div>
+          <main id="panel" tabIndex={-1} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-6">
+            {content}
+            <Footer meta={data?.meta} />
+          </main>
+        </aside>
+        <div className="relative min-w-0 flex-1">{map}{pickBanner}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative h-full overflow-hidden">
+      <div className="absolute inset-0">{map}</div>
+      {pickBanner}
+      <BottomSheet
+        snap={snap}
+        onSnap={setSnap}
+        onHeight={setSheetH}
+        header={
+          <div className="px-4 pb-3">
+            <div className="mb-2 flex items-center justify-between">
+              <Brand compact />
+              <ThemeToggle scheme={scheme} onToggle={toggle} />
+            </div>
+            <SectionNav current={tab} />
+          </div>
+        }
+      >
+        <main id="panel" onFocus={() => snap === 'peek' && setSnap('half')}>
+          {content}
+          <Footer meta={data?.meta} />
+        </main>
+      </BottomSheet>
+    </div>
+  );
+}
+
+function NotFound({ what, back }) {
+  return (
+    <div className="py-8 text-center">
+      <p className="font-medium">This {what} isn’t in the current dataset.</p>
+      <a href={back} className="mt-2 inline-block underline">Back to the list</a>
+    </div>
+  );
+}

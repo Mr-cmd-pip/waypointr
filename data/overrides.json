@@ -1,0 +1,59 @@
+{
+  "$comment": "Verified data layered over OSM. Every entry must cite sources. fareRules apply by mode; per-route entries in `routes` take precedence over fareRules.",
+  "fareRules": [
+    {
+      "id": "ltfrb-2026-09-puj-traditional",
+      "mode": "jeep_traditional",
+      "base": 14,
+      "baseKm": 4,
+      "perKm": 2.0,
+      "effective": "2026-09-28",
+      "label": "LTFRB fare matrix, traditional jeepney (PUJ)",
+      "supersedesOsmTags": true,
+      "sources": [
+        "https://www.topgear.com.ph/news/industry-news/dotr-fare-hike-september-28-2026-a6941-20260928",
+        "https://www.sunstar.com.ph/manila/ltfrb-sets-new-puv-rates-effective-sept-28"
+      ],
+      "verified": "news reports of the LTFRB/DOTr announcement; not yet checked against the official LTFRB matrix"
+    },
+    {
+      "id": "ltfrb-2026-09-puj-modern",
+      "mode": "jeep_modern",
+      "base": 17,
+      "baseKm": 4,
+      "perKm": 2.4,
+      "effective": "2026-09-28",
+      "label": "LTFRB fare matrix, modern jeepney",
+      "supersedesOsmTags": true,
+      "sources": [
+        "https://www.topgear.com.ph/news/industry-news/dotr-fare-hike-september-28-2026-a6941-20260928",
+        "https://www.sunstar.com.ph/manila/ltfrb-sets-new-puv-rates-effective-sept-28"
+      ],
+      "verified": "news reports of the LTFRB/DOTr announcement; not yet checked against the official LTFRB matrix"
+    },
+    {
+      "id": "ltfrb-2026-09-provincial-ordinary",
+      "mode": "provincial_bus",
+      "base": 12,
+      "baseKm": 5,
+      "perKm": 2.2,
+      "effective": "2026-09-28",
+      "label": "LTFRB fare matrix, provincial ordinary bus",
+      "supersedesOsmTags": true,
+      "excludeInterIsland": true,
+      "note": "Ordinary-class rate, i.e. the minimum. Air-con (₱2.45/km), deluxe (₱2.60/km) and luxury (₱3.35/km) buses charge more per km; their base fares weren't published in the sources. Point-to-point buses are priced separately.",
+      "sources": [
+        "https://www.sunstar.com.ph/manila/ltfrb-sets-new-puv-rates-effective-sept-28",
+        "https://tnt.abante.com.ph/2026/09/28/ltfrb-itinakda-bagong-pamasahe-sa-mga-puv/news/"
+      ],
+      "verified": "news reports of the LTFRB/DOTr announcement; not yet checked against the official LTFRB matrix"
+    }
+  ],
+  "discounts": {
+    "percent": 20,
+    "eligible": ["students", "senior citizens", "persons with disabilities"],
+    "note": "Students get the discount throughout enrollment, including weekends and holidays (RA 11314 §4), with a school ID or validated enrollment form. It does not apply to school, shuttle, tourist or chartered services.",
+    "sources": ["https://legacy.senate.gov.ph/republic_acts/ra%2011314.pdf"]
+  },
+  "routes": {}
+}

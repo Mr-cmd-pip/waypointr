@@ -1,0 +1,181 @@
+import { useMemo, useState } from 'react';
+import PropTypes from 'prop-types';
+import { href, encodePoint } from '../lib/router.js';
+import { correctionUrl } from '../lib/corrections.js';
+import { norm } from '../lib/search.js';
+import { kindLabel } from '../hooks/useTransitData.js';
+import { Icon, ModeIcon } from './icons.jsx';
+import { ExternalLink, PanelHeader, Section, SkeletonList, StarButton, Unverified } from './ui.jsx';
+import { RouteRow } from './RouteBrowser.jsx';
+import { ScheduleText } from './RouteDetail.jsx';
+
+const isFerry = (k) => k === 'ferry_terminal' || k === 'port';
+
+export function PlaceIcon({ kind }) {
+  return (
+    <span className={`grid size-9 shrink-0 place-items-center border-2 ${isFerry(kind) ? 'rounded-full text-[var(--m-ferry)]' : 'rounded-lg text-[var(--m-provincial_bus)]'}`}>
+      <ModeIcon mode={isFerry(kind) ? 'ferry' : 'city_bus'} size={18} />
+    </span>
+  );
+}
+PlaceIcon.propTypes = { kind: PropTypes.string.isRequired };
+
+function PlaceRow({ p }) {
+  const n = p.routeIds.length;
+  return (
+    <li>
+      <a href={href('place', p.id)} className="flex min-h-14 items-center gap-3 rounded-xl px-2 py-2 hover:bg-[var(--bg-subtle)]">
+        <PlaceIcon kind={p.kind} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{p.name}</span>
+          <span className="block text-sm text-[var(--fg-muted)]">{kindLabel(p.kind)}{n ? ` · ${n} route${n === 1 ? '' : 's'} start/end here` : ''}</span>
+        </span>
+        <Icon.Chevron size={18} className="text-[var(--fg-muted)]" />
+      </a>
+    </li>
+  );
+}
+PlaceRow.propTypes = { p: PropTypes.object.isRequired };
+
+/** Terminals and ports index. */
+export function PlacesList({ data }) {
+  const [q, setQ] = useState('');
+  const [kind, setKind] = useState('all');
+  const list = useMemo(() => {
+    if (!data) return [];
+    const nq = norm(q);
+    return data.places
+      .filter((p) => (kind === 'all' ? true : kind === 'ferry' ? isFerry(p.kind) : !isFerry(p.kind)))
+      .filter((p) => !nq || norm(p.name).includes(nq))
+      .sort((a, b) => Number(b.featured) - Number(a.featured) || b.routeIds.length - a.routeIds.length || a.name.localeCompare(b.name));
+  }, [data, q, kind]);
+  if (!data) return <SkeletonList />;
+  const featured = list.filter((p) => p.featured);
+  const rest = list.filter((p) => !p.featured);
+  return (
+    <div>
+      <label htmlFor="place-search" className="sr-only">Search terminals and ports</label>
+      <input id="place-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search terminals, piers and ports"
+        className="h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] px-3 text-base placeholder:text-[var(--fg-muted)]" />
+      <div role="radiogroup" aria-label="Type" className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-muted)] p-1 text-sm">
+        {[['all', 'All'], ['bus', 'Bus & jeep'], ['ferry', 'Ports']].map(([k, l]) => (
+          <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
+            className={`min-h-10 rounded-lg ${kind === k ? 'bg-[var(--bg)] font-semibold shadow-sm' : 'text-[var(--fg-muted)]'}`}>{l}</button>
+        ))}
+      </div>
+      {featured.length > 0 && <Section title="Major terminals & ports"><ul className="-mx-2">{featured.map((p) => <PlaceRow key={p.id} p={p} />)}</ul></Section>}
+      <Section title={featured.length ? 'Other places' : `${list.length} places`}>
+        <ul className="-mx-2">{rest.map((p) => <PlaceRow key={p.id} p={p} />)}</ul>
+      </Section>
+    </div>
+  );
+}
+PlacesList.propTypes = { data: PropTypes.object };
+
+/** A terminal / port page. */
+export function PlaceDetail({ data, place, favs }) {
+  const groupsOf = (ids) => {
+    const seen = new Map();
+    for (const id of ids) {
+      const r = data.routeById.get(id);
+      if (r && !seen.has(r.groupId)) seen.set(r.groupId, data.groupById.get(r.groupId));
+    }
+    return [...seen.values()];
+  };
+  const starting = groupsOf(place.routeIds);
+  const nearby = groupsOf(place.nearbyRouteIds || []).filter((g) => !starting.includes(g));
+  const ferryRoutes = place.routeIds.map((id) => data.routeById.get(id)).filter((r) => r?.mode === 'ferry');
+  const saved = favs.isPlaceFav(place.id);
+  const pt = encodePoint(place.coord, place.name);
+
+  return (
+    <article aria-labelledby="place-title">
+      <PanelHeader backHref={href('places')} backLabel="All terminals & ports">
+        <div className="flex items-start gap-3">
+          <PlaceIcon kind={place.kind} />
+          <div className="min-w-0 flex-1">
+            <h2 id="place-title" className="text-xl leading-tight font-semibold">{place.name}</h2>
+            <p className="text-sm text-[var(--fg-muted)]">{kindLabel(place.kind)}{place.operator ? ` · ${place.operator}` : ''}</p>
+          </div>
+          <StarButton active={saved} onClick={() => favs.togglePlace({ id: place.id, name: place.name, coord: place.coord, kind: place.kind })} label={saved ? 'Remove from saved places' : 'Save place'} />
+        </div>
+      </PanelHeader>
+
+      <div className="grid grid-cols-2 gap-2">
+        <a href={href('plan', null, { from: pt })} className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[var(--border)] font-medium hover:bg-[var(--bg-subtle)]"><Icon.Plan size={18} />Trip from here</a>
+        <a href={href('plan', null, { to: pt })} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--fg)] font-medium text-[var(--bg)] hover:opacity-90"><Icon.Pin size={18} />Trip to here</a>
+      </div>
+
+      {place.notes.length > 0 && <ul className="mt-4 list-disc pl-5 text-sm">{place.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+      {place.schedule && <p className="mt-3 text-sm"><ScheduleText schedule={place.schedule} /></p>}
+
+      <Section title={`Routes starting or ending here (${starting.length})`}>
+        {starting.length ? <ul className="-mx-2">{starting.map((g) => <RouteRow key={g.id} group={g} fav={favs.isRouteFav(g.id)} onToggleFav={favs.toggleRoute} />)}</ul>
+          : <p className="text-sm text-[var(--fg-muted)]">No mapped routes start or end here in OpenStreetMap.</p>}
+      </Section>
+
+      {ferryRoutes.length > 0 && (
+        <Section title="Sailings">
+          <ul className="space-y-3 text-sm">
+            {ferryRoutes.map((r) => (
+              <li key={r.id} className="rounded-xl border border-[var(--border)] p-3">
+                <p className="font-medium">{r.from && r.to ? `${r.from} → ${r.to}` : r.name}</p>
+                <p className="text-[var(--fg-muted)]">{r.operator || 'Operator unverified'}</p>
+                <p className="mt-1"><ScheduleText schedule={r.schedule} /></p>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-[var(--fg-muted)]">Schedules are shown only when tagged in OSM. Always confirm with the shipping line.</p>
+        </Section>
+      )}
+
+      {nearby.length > 0 && (
+        <Section title={`Also stopping nearby (${nearby.length})`}>
+          <ul className="-mx-2">{nearby.map((g) => <RouteRow key={g.id} group={g} fav={favs.isRouteFav(g.id)} onToggleFav={favs.toggleRoute} />)}</ul>
+        </Section>
+      )}
+
+      <Section title="Source">
+        <p className="text-sm text-[var(--fg-muted)]">
+          <ExternalLink href={place.source.url}>OpenStreetMap {place.source.osmType} {place.source.osmId}</ExternalLink>
+          {' · '}{place.lastVerified ? `last verified/edited ${place.lastVerified}` : <Unverified>date unknown</Unverified>}
+        </p>
+        <p className="mt-2 text-sm"><ExternalLink href={correctionUrl({ id: place.id, title: place.name, osmUrl: place.source.url, coord: place.coord })}>Report a correction</ExternalLink></p>
+      </Section>
+    </article>
+  );
+}
+PlaceDetail.propTypes = { data: PropTypes.object.isRequired, place: PropTypes.object.isRequired, favs: PropTypes.object.isRequired };
+
+/** Saved routes and places. */
+export function SavedView({ data, favs }) {
+  if (!data) return <SkeletonList rows={3} />;
+  const groups = favs.routes.map((id) => data.groupById.get(id)).filter(Boolean);
+  return (
+    <div>
+      <Section title="Saved routes">
+        {groups.length ? <ul className="-mx-2">{groups.map((g) => <RouteRow key={g.id} group={g} fav onToggleFav={favs.toggleRoute} />)}</ul>
+          : <p className="text-sm text-[var(--fg-muted)]">Tap the star on any route to keep it here.</p>}
+      </Section>
+      <Section title="Saved places">
+        {favs.places.length ? (
+          <ul className="-mx-2">
+            {favs.places.map((p) => (
+              <li key={p.id} className="flex items-center gap-1">
+                <a href={data.placeById.has(p.id) ? href('place', p.id) : href('plan', null, { to: encodePoint(p.coord, p.name) })}
+                  className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-xl px-2 hover:bg-[var(--bg-subtle)]">
+                  <Icon.Pin className="text-[var(--fg-muted)]" />
+                  <span className="truncate font-medium">{p.name}</span>
+                </a>
+                <a href={href('plan', null, { to: encodePoint(p.coord, p.name) })} className="min-h-11 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-[var(--bg-subtle)]">Go</a>
+                <StarButton active onClick={() => favs.togglePlace(p)} label={`Remove ${p.name}`} />
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-sm text-[var(--fg-muted)]">Save terminals, ports or trip endpoints to reach them quickly.</p>}
+      </Section>
+      <p className="mt-6 text-xs text-[var(--fg-muted)]">Saved items stay on this device only.</p>
+    </div>
+  );
+}
+SavedView.propTypes = { data: PropTypes.object, favs: PropTypes.object.isRequired };

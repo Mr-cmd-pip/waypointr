@@ -1,0 +1,136 @@
+/**
+ * Transit graph for the trip planner.
+ *
+ * Node types
+ *  - foot node  (one per stop):            you are standing at a stop
+ *  - ride node  (one per pattern × stop):  you are on vehicle `pattern` at that stop
+ *
+ * Edge types
+ *  - walk:   foot → foot between stops within `transferRadius`
+ *  - board:  foot → ride   (cost = expected wait + transfer penalty)
+ *  - ride:   ride → ride   along a pattern (cost = in-vehicle time)
+ *  - alight: ride → foot   (cost 0)
+ *
+ * A *pattern* is one travel direction of a route. Bidirectional (PTv1)
+ * relations yield two patterns. One-way relations whose return is not mapped
+ * also yield a reverse pattern, flagged `assumed` and penalised.
+ *
+ * @typedef {import('../../data/schema.js').Route} Route
+ * @typedef {import('../../data/schema.js').Stop} Stop
+ * @typedef {{to:number, cost:number, kind:'walk'|'board'|'ride'|'alight', dist:number, pattern:number}} Edge
+ * @typedef {{id:number, routeId:string, reversed:boolean, assumed:boolean, stopIdx:number[], dist:number[]}} Pattern
+ * @typedef {Object} Graph
+ * @property {Stop[]} stops
+ * @property {Map<string, number>} stopIndex
+ * @property {Map<string, Route>} routes
+ * @property {Pattern[]} patterns
+ * @property {Edge[][]} adj
+ * @property {{pattern:number, pos:number}[]} rideNodes  index = node - stops.length
+ * @property {import('../geo.js').GridIndex} grid
+ * @property {typeof import('./config.js').DEFAULTS} opts
+ */
+import { haversine, GridIndex } from '../geo.js';
+import { DEFAULTS, SPEED_KMH, WAIT_MIN } from './config.js';
+
+/**
+ * Parse an OSM `duration` tag ("hh:mm", "h:mm:ss", "mm") into minutes.
+ * @param {string|null|undefined} s
+ * @returns {number|null}
+ */
+export function parseDurationMin(s) {
+  if (!s) return null;
+  const parts = String(s).trim().split(':').map(Number);
+  if (parts.some((n) => Number.isNaN(n))) return null;
+  if (parts.length === 1) return parts[0];
+  return parts[0] * 60 + parts[1] + (parts[2] || 0) / 60;
+}
+
+/**
+ * Build the graph.
+ * @param {Route[]} routes
+ * @param {Stop[]} stops
+ * @param {Partial<typeof DEFAULTS>} [options]
+ * @returns {Graph}
+ */
+export function buildGraph(routes, stops, options = {}) {
+  const opts = { ...DEFAULTS, ...options };
+  const stopIndex = new Map(stops.map((s, i) => [s.id, i]));
+  const grid = new GridIndex(0.005);
+  stops.forEach((s, i) => grid.insert(s.coord, i));
+
+  /** @type {Pattern[]} */
+  const patterns = [];
+  for (const r of routes) {
+    const idx = r.stops.map((s) => stopIndex.get(s.stopId)).filter((i) => i !== undefined);
+    if (idx.length < 2) continue;
+    const cum = cumulativeDistances(r, idx, stops, opts.rideDetour);
+    patterns.push({ id: patterns.length, routeId: r.id, reversed: false, assumed: false, stopIdx: idx, dist: cum });
+    const addReverse = r.direction === 'both' || !r.reverseMapped;
+    if (addReverse) {
+      const total = cum[cum.length - 1];
+      patterns.push({
+        id: patterns.length,
+        routeId: r.id,
+        reversed: true,
+        assumed: r.direction !== 'both',
+        stopIdx: idx.slice().reverse(),
+        dist: cum.map((d) => total - d).reverse(),
+      });
+    }
+  }
+
+  const S = stops.length;
+  /** @type {{pattern:number, pos:number}[]} */
+  const rideNodes = [];
+  /** @type {Edge[][]} */
+  const adj = Array.from({ length: S }, () => []);
+  const routeById = new Map(routes.map((r) => [r.id, r]));
+
+  for (const p of patterns) {
+    const r = routeById.get(p.routeId);
+    const speed = (SPEED_KMH[r.mode] * 1000) / 60; // m/min
+    const durMin = parseDurationMin(r.schedule?.duration);
+    const total = p.dist[p.dist.length - 1] || 1;
+    const base = S + rideNodes.length;
+    p.stopIdx.forEach((stop, pos) => {
+      rideNodes.push({ pattern: p.id, pos });
+      adj.push([]);
+      const node = base + pos;
+      const wait = WAIT_MIN[r.mode] + opts.transferPenalty + (p.assumed ? opts.assumedReversePenalty : 0);
+      if (pos < p.stopIdx.length - 1) adj[stop].push({ to: node, cost: wait, kind: 'board', dist: 0, pattern: p.id });
+      if (pos > 0) adj[node].push({ to: stop, cost: 0, kind: 'alight', dist: 0, pattern: p.id });
+      if (pos > 0) {
+        const d = Math.max(1, p.dist[pos] - p.dist[pos - 1]);
+        const t = durMin ? (durMin * d) / total : d / speed;
+        adj[node - 1].push({ to: node, cost: t, kind: 'ride', dist: d, pattern: p.id });
+      }
+    });
+  }
+
+  // walking links between nearby stops (transfers)
+  for (let i = 0; i < S; i++) {
+    for (const { value: j, distance } of grid.within(stops[i].coord, opts.transferRadius)) {
+      if (j === i) continue;
+      const d = distance * opts.walkDetour;
+      adj[i].push({ to: j, cost: (d / opts.walkSpeed) * opts.walkWeight, kind: 'walk', dist: d, pattern: -1 });
+    }
+  }
+
+  return { stops, stopIndex, routes: routeById, patterns, adj, rideNodes, grid, opts };
+}
+
+/**
+ * Cumulative in-vehicle metres for each stop of a route.
+ * Uses the along-line distances from the dataset when available.
+ * @param {Route} r
+ * @param {number[]} idx
+ * @param {Stop[]} stops
+ * @param {number} detour
+ */
+function cumulativeDistances(r, idx, stops, detour) {
+  if (r.stopDistM && r.stopDistM.length === idx.length) return r.stopDistM.slice();
+  const out = [0];
+  for (let i = 1; i < idx.length; i++)
+    out.push(out[i - 1] + haversine(stops[idx[i - 1]].coord, stops[idx[i]].coord) * detour);
+  return out;
+}
