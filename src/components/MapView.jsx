@@ -140,6 +140,13 @@ export default function MapView(props) {
           list.appendChild(b);
         }
         root.appendChild(list);
+        if (hits.length > 12) {
+          const more = document.createElement('p');
+          more.className = 'wp-popup-title';
+          more.style.margin = '8px 0 0';
+          more.textContent = `+${hits.length - 12} more. Zoom in to narrow down.`;
+          root.appendChild(more);
+        }
         popup.setLngLat(e.lngLat).setDOMContent(root).addTo(map);
         /** @type {HTMLElement|null} */ (list.querySelector('button'))?.focus();
       }
