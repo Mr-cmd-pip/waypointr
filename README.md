@@ -4,9 +4,9 @@
 
 WayPointr is a map-first explorer for public transport in and around Cebu. It covers jeepneys, modern jeepneys, city buses (MyBus, CEBRT), provincial buses (Ceres/Vallacar, Chan Transit), bus terminals, piers, and inter-island ferries. It runs entirely in the browser on static JSON built from OpenStreetMap, so it needs no backend or API keys and works offline once loaded.
 
-- **Map**: routes are coloured by mode and also labelled with an icon, a code and text. Ferries draw as dashed lines. Terminals and ports are keyboard-focusable markers.
+- **Map**: routes are coloured by mode and also labelled with an icon, a code and text, with a legend. Ferries draw as dashed lines. Terminals and ports are keyboard-focusable markers. Where several lines share a street, hovering lists their codes, and tapping opens a chooser.
 - **Route browser**: search by code (`13C`), place or destination, and filter by mode. Each route shows an outbound/inbound toggle, its stops, fare, operator, schedule, data notes and source, plus a *Report a correction* link.
-- **Trip planner**: set From/To by search, tap-on-map, or your location. Options can include transfers. Each one shows what to ride, where to board and get off, walking distance, and estimated time and fare.
+- **Trip planner**: set From/To by search (terminals, landmarks, stops, or street addresses on request), tap-on-map, or your location. Leave now or pick a departure time. Options are labelled *Fastest*, *Fewest transfers* or *Least walking*, and each shows what to ride, where to board and get off, walking distance, clock times, next departures where schedules are mapped, rush-hour slowdowns, and an estimated fare.
 - **Terminal and port pages**: routes that start or end there, routes stopping nearby, and sailings with schedules where OSM has them.
 - **Saved**: favourite routes and places, kept in `localStorage`.
 - **Live tracking**: not yet available. A plug-in adapter is ready (see *Next steps*). Until a feed is connected, the app shows "Live data not available for this route". It never fakes positions.
@@ -17,7 +17,9 @@ WayPointr is a map-first explorer for public transport in and around Cebu. It co
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # Vitest unit tests (routing, transform, geo, search, router, live adapter)
+npm test           # Vitest: logic + component tests (Testing Library, jsdom)
+npm run typecheck  # tsc over the JSDoc types (no TypeScript conversion)
+npm run audit:contrast   # WCAG contrast of mode colours vs both basemaps
 npm run build      # static site in dist/
 npm run preview    # serve dist/ locally (service worker active)
 ```
@@ -31,17 +33,27 @@ You need Node 20 or later. `npm run icons` regenerates the favicon and PWA icons
 - **Vercel / Netlify**: build command `npm run build`, output directory `dist`.
 - **GitHub Pages**: the workflow in `.github/workflows/deploy.yml` builds and publishes on every push to `main`. Enable Pages → "GitHub Actions" in the repo settings.
 
-To point *Report a correction* at your own issue tracker, set `VITE_CORRECTIONS_URL` at build time, for example `https://github.com/you/waypointr/issues/new?title={title}&body={body}`. Without it, the link opens a new OpenStreetMap note at the route or place, so fixes go back to the source data.
+**Build-time settings**
+
+- `VITE_CORRECTIONS_URL`: points *Report a correction* at your issue tracker. The repo includes `.github/ISSUE_TEMPLATE/correction.yml`, so use `https://github.com/you/waypointr/issues/new?template=correction.yml&title={title}&record={record}`. Without it, the link opens a new OpenStreetMap note at the route or place, so fixes go back to the source data.
+- `VITE_GEOCODER_URL`: address search endpoint, default public [Nominatim](https://nominatim.org). Set it to `off` to disable. Searches are only sent when the user picks "Search addresses" (never while typing), at most one request per second, limited to Cebu, as Nominatim's usage policy requires. The query text goes to that server.
+
+**Automation** (`.github/workflows/`)
+
+- `deploy.yml`: on push to `main`, runs typecheck, tests and build, then publishes to GitHub Pages.
+- `refresh-data.yml`: weekly (and on demand), runs `data:fetch`, tests the new dataset, and opens a PR summarising added, removed and changed routes and places (`scripts/diff-data.mjs`). It does nothing if only the timestamp changed.
 
 ## Project structure
 
 ```
 data/
-  raw/                 cached Overpass responses (input for offline rebuilds)
+  raw/                 cached Overpass responses (not in git; `npm run data:fetch` recreates them)
   overrides.json       verified manual corrections (each must cite a source)
 scripts/
   fetch-osm.mjs        Overpass → data/raw → public/data
   make-icons.mjs       SVG → PNG icons
+  diff-data.mjs        Markdown summary of dataset changes (used by the refresh PR)
+  contrast-audit.mjs   WCAG contrast check of mode colours
   lib/transform.js     OSM → WayPointr schema (pure, tested)
   lib/cebu-geofence.js which routes count as "Cebu" routes
 public/
@@ -50,9 +62,9 @@ public/
   manifest.webmanifest, logo.svg, wordmark.svg, icons/
 src/
   data/schema.js       JSDoc typedefs: Route, Stop, Place, Landmark, Fare, Source…
-  lib/routing/         trip planner: graph, Dijkstra, fares, config (+ tests)
+  lib/routing/         trip planner: graph, Dijkstra, schedules, fares, config (+ tests)
   lib/live/adapter.js  live-feed interface + NullLiveAdapter + polling adapter
-  lib/                 geo, search, router, route view helpers, corrections
+  lib/                 geo, search, geocode (Nominatim), router, route view helpers, corrections
   hooks/               data loading, favourites, theme, hash routing, live data
   components/          MapView, BottomSheet, RouteBrowser, RouteDetail, TripPlanner…
 ```
@@ -99,7 +111,7 @@ Place { id, kind, name, coord, operator, featured, routeIds[], nearbyRouteIds[],
 ```bash
 npm run data:fetch                 # query Overpass, cache to data/raw/, build public/data/
 node scripts/fetch-osm.mjs --resume  # only fetch queries not yet cached
-npm run data:build                 # rebuild from data/raw/ without network
+npm run data:build                 # rebuild from data/raw/ without network (run data:fetch once first)
 OVERPASS_URL=https://… npm run data:fetch   # use a specific Overpass endpoint first
 ```
 
@@ -114,7 +126,7 @@ The script falls back across public Overpass mirrors with exponential backoff. T
 
   Each rule must list `sources`. With `supersedesOsmTags`, a rule replaces an older OSM-tagged fare, and the old tag stays in the route's notes. `excludeInterIsland` skips bus routes that leave Cebu, since their fare includes a ferry. Routes with an inferred vehicle type get a note that the fare depends on that guess.
 - `discounts`: the 20% student, senior and PWD discount (RA 11314 for students, including weekends and holidays). It is shown alongside fares.
-- `routes`: per-route corrections, keyed by route id. They take precedence over `fareRules`, and every entry must include a `source`:
+- `routes`: per-route corrections, keyed by route id. They take precedence over `fareRules`, and every entry must include a `source`. CEBRT is set here: ₱18 for the first 5 km + ₱2.97/km, per Manila Bulletin's report of the March 2026 CBRT matrix, with a note that the DOTr free-ride period may still apply:
 
 ```json
 { "routes": { "osm-r21142705": {
@@ -139,34 +151,41 @@ The better long-term fix is to correct OpenStreetMap itself. Then everyone benef
 
 - **No modern jeepneys are tagged.** No relation in OSM is tagged as PeoplesJeep, BEEP or another modern PUJ, so the *Modern jeepney* filter is currently empty. The classifier picks them up automatically once they're tagged (operator, brand or name).
 - **Fares are estimates.**
-  - Jeepneys and Cebu-only provincial buses use the LTFRB matrix effective 2026-09-28. The source is news reports of the LTFRB/DOTr announcement; it has not yet been checked against the official matrix PDF.
+  - Jeepneys and Cebu-only provincial buses use the LTFRB matrix effective 2026-09-28. Sources are consistent reports from PTV News (state media), UNTV, SunStar and Top Gear. The official LTFRB matrix PDF couldn't be retrieved automatically (the site blocks scripted fetches) and should be checked by hand.
+  - Fares are rounded to the nearest ₱0.25, which is an assumption.
   - Provincial buses get the *ordinary* rate, which is the minimum. Air-con (₱2.45/km), deluxe (₱2.60/km) and luxury (₱3.35/km) cost more, and their base fares weren't published.
-  - City buses, ferries and the inter-island Ceres Tours routes remain unverified.
+  - CEBRT uses the March 2026 matrix reported by Manila Bulletin; rides may currently be free under DOTr Libreng Sakay.
+  - MyBus and ferries remain unverified. Only blog figures exist (e.g. MyBus ₱25–₱50), with no operator or official fare table, so none were added. The inter-island Ceres Tours routes are also unverified.
 - **Few schedules.** Only 14 relations (mostly ferries, plus CEBRT and 11A) carry `opening_hours`, `interval` or `duration`. Bus and ferry timetables are not in OSM.
 - **Derived stops.** 33 routes have no stops mapped at all, and 4 more are partly derived. Their pick-up points are approximations.
 - **Return directions.** 16 one-way relations have no mapped return trip.
 - **Operators.** 41 relations have no operator tagged.
 - **Inferred mode.** 23 relations have their vehicle type inferred from the route code.
 - **Coverage.** Many provincial bus lines (for example to Moalboal, Oslob and Bantayan via Hagnaya) and many ferry lines (Camotes direct, Bohol fast craft, Bantayan) are missing or only partly mapped.
-- **Estimates.** Trip times come from distance and typical speeds (`src/lib/routing/config.js`), plus an assumed wait. They are not timetable-based.
+- **Estimates.** Trip times come from distance, typical speeds and assumed weekday rush-hour multipliers (`TRAFFIC` in `src/lib/routing/config.js`), not measured traffic. Waits use OSM schedules where mapped; elsewhere they are typical waits.
 
 ## Trip planner
 
 `src/lib/routing/` is framework-free and covered by unit tests, including smoke tests against the real dataset: Talamban → Colon finds 13C or 13B, Tamiya → IT Park needs a transfer, and Pier 1 → Camotes uses a ferry.
 
-- **Graph.** There is one *foot node* per stop and one *ride node* per pattern × stop, where a pattern is one direction of a route. Edges are walk (between stops ≤ 400 m apart), board (cost: expected wait + transfer penalty), ride, and alight.
-- **Search.** Dijkstra runs from the origin's nearby stops (walk radius 800 m, widening to 6 km when nothing is close) to the destination's nearby stops. Walking is weighted 1.5× when ranking.
-- **Alternatives.** Each found route is penalised and the search reruns, producing up to three distinct options. A walk-only option is added when the trip is under 2 km.
+- **Graph.** There is one *foot node* per stop and one *ride node* per pattern × stop, where a pattern is one direction of a route. Edges are walk (between stops ≤ 400 m apart), board, ride, and alight. Waits and penalties are applied per query, not stored on the edges.
+- **Search.** Dijkstra runs from the origin's nearby stops (walk radius 800 m, widening to 6 km when nothing is close) to the destination's nearby stops. It tracks real elapsed time alongside the ranking cost, so:
+  - boarding waits follow OSM `opening_hours`/`interval` where mapped (`schedule.js`: fixed sailings, periodic departures, service hours);
+  - road legs are slowed by `TRAFFIC` at the time they're ridden. Ferries and routes with a tagged `duration` are unaffected.
+- **Alternatives.** Three profiles run: fastest, fewest transfers (transfer penalty 25 min) and least walking (walking weighted 4×). Penalised re-runs add variety. The best option on each criterion is labelled, but only when it actually differs. A walk-only option is added when the trip is under 2 km.
 - **Tuning.** All assumptions are in `config.js`.
 
 ## Next steps
 
-1. **Live tracking.** Implement a `LiveFeedAdapter` (`src/lib/live/adapter.js`) for a real feed, such as operator GPS, a GTFS-Realtime endpoint, or crowd-sourced pings, and register it in `src/main.jsx` with `setLiveAdapter(...)`. `createPollingAdapter` is a ready template for JSON endpoints. Vehicles then appear on the map and in the route status automatically.
-2. **Ferry schedules.** Collect sailings from shipping lines and the Cebu Port Authority into `data/overrides.json`, or better, tag them in OSM (`opening_hours`, `duration`). A dedicated sailings view per port could follow.
-3. **Crowd-sourced corrections.** Point `VITE_CORRECTIONS_URL` at an issue tracker with a structured template. Then add a lightweight review flow that turns verified reports into `overrides.json` entries or OSM edits, with the reporter and date recorded in `source`.
-4. **Fares.** Encode the current LTFRB fare matrices as cited overrides, which the planner's formula fares already support.
-5. **Mapping drive.** Use the "Data notes" on each route to find relations needing stops, return directions or operators, and fix them in OSM.
-6. **Timetable-aware routing** once schedules exist, and GTFS export of the dataset.
+1. **Check fares against the official LTFRB matrix PDF** and replace the news sources in `data/overrides.json`. Confirm the ₱0.25 rounding and the CEBRT free-ride status.
+2. **MyBus and ferry fares** from operators or the Cebu Port Authority, as cited `routes` overrides.
+3. **Mapping drive in OSM.** Use each route's "Data notes" to find relations needing stops, return directions or operators, and fix the line gaps on routes 23, 25, 21D and 22I. Tag modern jeepneys (operator, brand or name) so the filter fills.
+4. **Live tracking.** Implement a `LiveFeedAdapter` (`src/lib/live/adapter.js`) for a real feed and register it in `src/main.jsx` with `setLiveAdapter(...)`. `createPollingAdapter` is a ready template.
+5. **Corrections review flow.** Turn issues filed through the template into `overrides.json` entries or OSM edits, recording the reporter and date in `source`.
+6. **Fare class for provincial buses** (ordinary or air-con), once air-con base fares are published.
+7. **Real-device testing** (iOS Safari, Android Chrome: sheet gestures, safe areas, PWA install) and a **screen-reader pass** (VoiceOver, TalkBack).
+8. **Translations** (Cebuano/Bisaya, Tagalog), written or reviewed by native speakers.
+9. **Measured traffic speeds** to replace the assumed rush-hour multipliers, and a GTFS export of the dataset.
 
 ## License
 

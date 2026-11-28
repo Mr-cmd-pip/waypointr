@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { searchLocations } from '../lib/search.js';
+import { geocode, geocoderEnabled } from '../lib/geocode.js';
 import { Icon } from './icons.jsx';
 
 /**
@@ -18,6 +19,7 @@ export default function LocationInput({ label, letter, value, index, saved, onCh
   const [text, setText] = useState(value?.name || '');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
+  const [addr, setAddr] = useState({ q: '', status: 'idle', hits: /** @type {any[]} */ ([]), error: '' });
 
   // Sync the field from outside changes (map pick, swap, URL). Clearing caused by
   // the user's own typing must not wipe what they're typing.
@@ -32,10 +34,28 @@ export default function LocationInput({ label, letter, value, index, saved, onCh
     if (text.trim().length < 2 || (value && text === (value.name || 'Dropped pin')))
       return saved.map((s) => ({ id: s.id, name: s.name, kind: 'saved', coord: s.coord, detail: 'Saved' }));
     const savedHits = searchLocations(saved.map((s) => ({ ...s, kind: 'saved', detail: 'Saved' })), text, 3);
-    return [...savedHits, ...searchLocations(index, text, 8 - savedHits.length)];
-  }, [text, index, saved, value]);
+    const local = [...savedHits, ...searchLocations(index, text, 8 - savedHits.length)];
+    const hits = addr.q === text.trim() ? addr.hits : [];
+    const action = geocoderEnabled() && text.trim().length >= 3 && addr.q !== text.trim()
+      ? [{ id: 'geocode', name: `Search addresses for “${text.trim()}”`, kind: 'action', coord: null, detail: 'OpenStreetMap' }]
+      : [];
+    return [...local, ...hits, ...action];
+  }, [text, index, saved, value, addr]);
+
+  const searchAddresses = async () => {
+    const q = text.trim();
+    setAddr({ q, status: 'loading', hits: [], error: '' });
+    try {
+      const hits = await geocode(q);
+      setAddr({ q, status: 'done', hits, error: hits.length ? '' : 'No matching address in Cebu.' });
+    } catch (e) {
+      setAddr({ q, status: 'error', hits: [], error: 'Address search is unavailable right now (offline or rate-limited).' });
+    }
+    setOpen(true);
+  };
 
   const choose = (o) => {
+    if (o.kind === 'action') { searchAddresses(); return; }
     onChange({ coord: o.coord, name: o.name });
     setText(o.name);
     setOpen(false);
@@ -50,7 +70,7 @@ export default function LocationInput({ label, letter, value, index, saved, onCh
   };
 
   const listId = `${id}-list`;
-  const showList = open && options.length > 0;
+  const showList = open && (options.length > 0 || addr.status === 'loading' || !!addr.error);
 
   return (
     <div className="relative">
@@ -90,11 +110,18 @@ export default function LocationInput({ label, letter, value, index, saved, onCh
             <li key={`${o.kind}-${o.id}`} id={`${id}-opt-${i}`} role="option" aria-selected={i === active}
               onMouseDown={(e) => { e.preventDefault(); choose(o); }}
               className={`flex min-h-11 cursor-pointer items-center gap-2 px-3 py-2 ${i === active ? 'bg-[var(--bg-muted)]' : ''}`}>
-              {o.kind === 'saved' ? <Icon.Star size={16} filled className="text-amber-500" /> : <Icon.Pin size={16} className="text-[var(--fg-muted)]" />}
+              {o.kind === 'saved' ? <Icon.Star size={16} filled className="text-amber-500" /> : o.kind === 'action' ? <Icon.Search size={16} className="text-[var(--fg-muted)]" /> : <Icon.Pin size={16} className="text-[var(--fg-muted)]" />}
               <span className="min-w-0 flex-1 truncate">{o.name}</span>
               <span className="shrink-0 text-xs text-[var(--fg-muted)] capitalize">{o.detail}</span>
             </li>
           ))}
+          {addr.q === text.trim() && addr.status === 'loading' && <li role="presentation" className="px-3 py-2 text-sm text-[var(--fg-muted)]">Searching addresses…</li>}
+          {addr.q === text.trim() && addr.error && <li role="presentation" className="px-3 py-2 text-sm text-[var(--fg-muted)]">{addr.error}</li>}
+          {(options.some((o) => o.kind === 'address' || o.kind === 'action')) && (
+            <li role="presentation" className="border-t border-[var(--border)] px-3 pt-1.5 pb-1 text-[11px] text-[var(--fg-muted)]">
+              Address search by Nominatim · © OpenStreetMap contributors
+            </li>
+          )}
         </ul>
       )}
     </div>
