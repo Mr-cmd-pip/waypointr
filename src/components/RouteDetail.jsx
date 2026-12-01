@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import PropTypes from 'prop-types';
-import { MODE_META } from '../lib/modes.js';
+import { MODE_META, chipStyle } from '../lib/modes.js';
 import { href } from '../lib/router.js';
 import { correctionUrl } from '../lib/corrections.js';
 import { orderedStops } from '../lib/routeView.js';
-import { Icon } from './icons.jsx';
-import { ExternalLink, ModeBadge, PanelHeader, Section, StarButton, Unverified } from './ui.jsx';
+import { Icon, ModeIcon } from './icons.jsx';
+import { ExternalLink, PanelHeader, Section, StarButton, Unverified } from './ui.jsx';
 import LiveStatus from './LiveStatus.jsx';
 
 /**
@@ -78,12 +78,22 @@ export default function RouteDetail({ data, group, variants, variant, onFocus, f
   return (
     <article aria-labelledby="route-title">
       <PanelHeader backHref={href('routes')} backLabel="All routes">
-        <div className="flex items-start gap-3">
-          <ModeBadge mode={r.mode} code={r.code} size="lg" />
-          <div className="min-w-0 flex-1">
-            <h2 id="route-title" className="text-xl leading-tight font-semibold">{title}</h2>
-            <p className="mt-0.5 text-sm text-[var(--fg-muted)]">{r.name}</p>
-          </div>
+        {/* The signboard: route code and endpoints painted on one enamel plate */}
+        <div className="mode-chip flex items-stretch" style={chipStyle(r.mode)}>
+          <span className="flex items-center px-4 py-3 text-[44px] leading-none font-extrabold tracking-tight">
+            {r.code || MODE_META[r.mode].short}
+          </span>
+          <span className="my-3 w-0.5 shrink-0 rounded bg-current opacity-40" aria-hidden />
+          <span className="flex min-w-0 flex-1 flex-col justify-center gap-1 px-4 py-3">
+            <h2 id="route-title" className="text-[24px] leading-[1.05] font-bold">{title}</h2>
+            <span className="flex items-center gap-1.5 font-sans text-sm font-medium opacity-90">
+              <ModeIcon mode={r.mode} size={16} />{MODE_META[r.mode].label}
+              {r.modeSource === 'inferred' && <span className="opacity-80">(type inferred, unverified)</span>}
+            </span>
+          </span>
+        </div>
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <p className="min-w-0 text-sm text-[var(--fg-muted)]">{r.name}</p>
           <StarButton active={fav} onClick={() => favs.toggleRoute(group.id)} label={fav ? 'Remove from saved' : 'Save route'} />
         </div>
       </PanelHeader>
@@ -100,7 +110,7 @@ export default function RouteDetail({ data, group, variants, variant, onFocus, f
               href={href('route', group.id, { r: v.route.id, rev: v.reversed ? 1 : null })}
               className={`flex min-h-12 flex-col justify-center rounded-lg px-3 py-1.5 text-sm ${on ? 'bg-[var(--bg)] font-semibold shadow-sm' : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'}`}
             >
-              <span className="text-xs tracking-wide uppercase">{v.label === 'outbound' ? 'Outbound' : 'Inbound'}{v.status === 'unmapped' ? ' · not mapped' : ''}</span>
+              <span className="font-display text-[15px] font-semibold">{v.label === 'outbound' ? 'Outbound' : 'Inbound'}{v.status === 'unmapped' ? ', not mapped' : ''}</span>
               <span className="truncate">{tabText(v)}</span>
               {dupes.has(tabText(v)) && <span className="truncate text-xs text-[var(--fg-muted)]">{v.route.name.replace(/^.*?:\s*/, '')}</span>}
             </a>
@@ -118,8 +128,6 @@ export default function RouteDetail({ data, group, variants, variant, onFocus, f
       )}
 
       <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-[15px]">
-        <dt className="text-[var(--fg-muted)]">Mode</dt>
-        <dd className="flex flex-wrap items-center gap-2">{MODE_META[r.mode].label}{r.modeSource === 'inferred' && <Unverified>Inferred</Unverified>}</dd>
         <dt className="text-[var(--fg-muted)]">Operator</dt>
         <dd>{r.operator || <Unverified />}</dd>
         <dt className="text-[var(--fg-muted)]">Fare</dt>
@@ -166,8 +174,7 @@ export default function RouteDetail({ data, group, variants, variant, onFocus, f
       <Section title="Source">
         <p className="text-sm text-[var(--fg-muted)]">
           <ExternalLink href={r.source.url}>OpenStreetMap relation {r.source.osmId}</ExternalLink>
-          {' · '}
-          {r.lastVerified ? `last verified/edited ${r.lastVerified}` : 'verification date unknown'}
+          {r.lastVerified ? `, last verified or edited ${r.lastVerified}` : ', verification date unknown'}
         </p>
         <p className="mt-2 text-sm">
           <ExternalLink href={correctionUrl({ id: r.id, title: r.name, osmUrl: r.source.url, coord: mid })}>Report a correction</ExternalLink>

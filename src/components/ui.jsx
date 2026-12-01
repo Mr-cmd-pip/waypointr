@@ -12,7 +12,7 @@ export function ModeBadge({ mode, code, size = 'sm' }) {
   const big = size === 'lg';
   return (
     <span
-      className={`mode-chip inline-flex items-center gap-1 rounded-md font-semibold tabular-nums ${big ? 'px-2.5 py-1.5 text-base' : 'px-1.5 py-0.5 text-[13px]'}`}
+      className={`mode-chip inline-flex items-center gap-1 tabular-nums ${big ? 'px-3 py-1.5 text-lg' : 'px-2 py-1 text-[15px] leading-none'}`}
       style={chipStyle(mode)}
     >
       <ModeIcon mode={mode} size={big ? 20 : 15} />
@@ -53,7 +53,7 @@ export function Section({ title, children, aside }) {
   return (
     <section className="mt-6">
       <div className="mb-2 flex items-baseline justify-between gap-2">
-        <h3 className="text-xs font-semibold tracking-wide text-[var(--fg-muted)] uppercase">{title}</h3>
+        <h3 className="font-display text-[17px] font-semibold text-[var(--fg-muted)]">{title}</h3>
         {aside}
       </div>
       {children}

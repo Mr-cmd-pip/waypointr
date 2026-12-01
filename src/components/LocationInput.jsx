@@ -76,7 +76,7 @@ export default function LocationInput({ label, letter, value, index, saved, onCh
     <div className="relative">
       <label htmlFor={`${id}-input`} className="sr-only">{label}</label>
       <div className="flex items-center gap-2">
-        <span aria-hidden className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold text-white ${letter === 'A' ? 'bg-gray-900 dark:bg-gray-200 dark:text-gray-900' : 'bg-[var(--color-brand)]'}`}>{letter}</span>
+        <span aria-hidden className={`grid size-7 shrink-0 place-items-center rounded-full font-display text-sm font-bold ${letter === 'A' ? 'bg-[var(--fg)] text-[var(--bg)]' : 'bg-[var(--color-brand)] text-white'}`}>{letter}</span>
         <input
           id={`${id}-input`}
           role="combobox"
@@ -119,7 +119,7 @@ export default function LocationInput({ label, letter, value, index, saved, onCh
           {addr.q === text.trim() && addr.error && <li role="presentation" className="px-3 py-2 text-sm text-[var(--fg-muted)]">{addr.error}</li>}
           {(options.some((o) => o.kind === 'address' || o.kind === 'action')) && (
             <li role="presentation" className="border-t border-[var(--border)] px-3 pt-1.5 pb-1 text-[11px] text-[var(--fg-muted)]">
-              Address search by Nominatim · © OpenStreetMap contributors
+              Address search by Nominatim, © OpenStreetMap contributors
             </li>
           )}
         </ul>

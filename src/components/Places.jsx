@@ -13,7 +13,7 @@ const isFerry = (k) => k === 'ferry_terminal' || k === 'port';
 
 export function PlaceIcon({ kind }) {
   return (
-    <span className={`grid size-9 shrink-0 place-items-center border-2 ${isFerry(kind) ? 'rounded-full text-[var(--m-ferry)]' : 'rounded-lg text-[var(--m-provincial_bus)]'}`}>
+    <span className={`grid size-9 shrink-0 place-items-center border-2 ${isFerry(kind) ? 'rounded-full text-[var(--m-ferry)]' : 'rounded-md text-[var(--fg)]'}`}>
       <ModeIcon mode={isFerry(kind) ? 'ferry' : 'city_bus'} size={18} />
     </span>
   );
@@ -28,7 +28,7 @@ function PlaceRow({ p }) {
         <PlaceIcon kind={p.kind} />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{p.name}</span>
-          <span className="block text-sm text-[var(--fg-muted)]">{kindLabel(p.kind)}{n ? ` · ${n} route${n === 1 ? '' : 's'} start/end here` : ''}</span>
+          <span className="block text-sm text-[var(--fg-muted)]">{kindLabel(p.kind)}{n ? `, ${n} route${n === 1 ? '' : 's'} start or end here` : ''}</span>
         </span>
         <Icon.Chevron size={18} className="text-[var(--fg-muted)]" />
       </a>
@@ -95,7 +95,7 @@ export function PlaceDetail({ data, place, favs }) {
           <PlaceIcon kind={place.kind} />
           <div className="min-w-0 flex-1">
             <h2 id="place-title" className="text-xl leading-tight font-semibold">{place.name}</h2>
-            <p className="text-sm text-[var(--fg-muted)]">{kindLabel(place.kind)}{place.operator ? ` · ${place.operator}` : ''}</p>
+            <p className="text-sm text-[var(--fg-muted)]">{kindLabel(place.kind)}{place.operator ? `, run by ${place.operator}` : ''}</p>
           </div>
           <StarButton active={saved} onClick={() => favs.togglePlace({ id: place.id, name: place.name, coord: place.coord, kind: place.kind })} label={saved ? 'Remove from saved places' : 'Save place'} />
         </div>
@@ -138,7 +138,7 @@ export function PlaceDetail({ data, place, favs }) {
       <Section title="Source">
         <p className="text-sm text-[var(--fg-muted)]">
           <ExternalLink href={place.source.url}>OpenStreetMap {place.source.osmType} {place.source.osmId}</ExternalLink>
-          {' · '}{place.lastVerified ? `last verified/edited ${place.lastVerified}` : <Unverified>date unknown</Unverified>}
+          {place.lastVerified ? `, last verified or edited ${place.lastVerified}` : <>{' '}<Unverified>date unknown</Unverified></>}
         </p>
         <p className="mt-2 text-sm"><ExternalLink href={correctionUrl({ id: place.id, title: place.name, osmUrl: place.source.url, coord: place.coord })}>Report a correction</ExternalLink></p>
       </Section>

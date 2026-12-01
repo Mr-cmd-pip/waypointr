@@ -11,41 +11,48 @@
 }
 
 @theme {
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --color-brand: #e5484d;
-  --color-brand-strong: #c62a2f;
+  --font-sans: 'Barlow', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Barlow Condensed', 'Barlow', ui-sans-serif, system-ui, sans-serif;
+  --color-brand: #c8102e;
+  --color-brand-strong: #a50d25;
 }
 
+/*
+ * WayPointr identity: Cebu jeepney signboards.
+ * Signboard navy ink on chrome-white; route codes are enamel plates with a
+ * painted pinstripe. Plates keep their enamel in dark mode ("jeepney at night").
+ */
 :root {
   color-scheme: light dark;
   &:has(> head > meta[name='color-scheme'][content='dark']) { color-scheme: dark; }
   &:has(> head > meta[name='color-scheme'][content='light']) { color-scheme: light; }
 
-  /* surfaces */
-  --bg: light-dark(#ffffff, #0b0d12);
-  --bg-subtle: light-dark(#f5f6f8, #12151c);
-  --bg-muted: light-dark(#eceef2, #1b1f29);
-  --fg: light-dark(#0e1116, #eef0f4);
-  --fg-muted: light-dark(#4a5160, #a6adbb);
-  --border: light-dark(#dde1e7, #2a2f3b);
-  --focus: light-dark(#1d4ed8, #93c5fd);
+  /* surfaces: chrome-white / night navy */
+  --bg: light-dark(#f6f8fa, #0e1726);
+  --bg-subtle: light-dark(#eaeef3, #152034);
+  --bg-muted: light-dark(#dfe5ec, #1d2a42);
+  --fg: light-dark(#16213e, #eef2f8);
+  --fg-muted: light-dark(#4f5d73, #a7b3c6);
+  --border: light-dark(#c9d2dc, #2a3954);
+  --focus: light-dark(#1f4fbf, #8fb4ff);
+  --steel: light-dark(#8a97a6, #6b7a90);
 
-  /* mode colours — line colour, chip background, chip text (≥ 4.5:1) */
-  --m-jeep_traditional: light-dark(#c2410c, #fb923c);
-  --m-jeep_traditional-bg: light-dark(#ffedd5, #431407);
-  --m-jeep_traditional-fg: light-dark(#7c2d12, #fed7aa);
-  --m-jeep_modern: light-dark(#047857, #34d399);
-  --m-jeep_modern-bg: light-dark(#d1fae5, #022c22);
-  --m-jeep_modern-fg: light-dark(#064e3b, #a7f3d0);
-  --m-city_bus: light-dark(#1d4ed8, #60a5fa);
-  --m-city_bus-bg: light-dark(#dbeafe, #172554);
-  --m-city_bus-fg: light-dark(#1e3a8a, #bfdbfe);
-  --m-provincial_bus: light-dark(#6d28d9, #a78bfa);
-  --m-provincial_bus-bg: light-dark(#ede9fe, #2e1065);
-  --m-provincial_bus-fg: light-dark(#4c1d95, #ddd6fe);
-  --m-ferry: light-dark(#0b5d73, #22d3ee);
-  --m-ferry-bg: light-dark(#cffafe, #083344);
-  --m-ferry-fg: light-dark(#164e63, #a5f3fc);
+  /* mode colours: map line (≥ 3:1 on both basemaps), plate enamel, plate lettering (≥ 4.5:1) */
+  --m-jeep_traditional: light-dark(#c8102e, #ff6b7d);
+  --m-jeep_traditional-bg: light-dark(#c8102e, #c8102e);
+  --m-jeep_traditional-fg: light-dark(#ffffff, #ffffff);
+  --m-jeep_modern: light-dark(#0b7a4b, #3ddc97);
+  --m-jeep_modern-bg: light-dark(#0b7a4b, #0b7a4b);
+  --m-jeep_modern-fg: light-dark(#ffffff, #ffffff);
+  --m-city_bus: light-dark(#1f4fbf, #7aa4ff);
+  --m-city_bus-bg: light-dark(#1f4fbf, #1f4fbf);
+  --m-city_bus-fg: light-dark(#ffffff, #ffffff);
+  --m-provincial_bus: light-dark(#8a5000, #ffb020);
+  --m-provincial_bus-bg: light-dark(#e39a00, #e39a00);
+  --m-provincial_bus-fg: light-dark(#16213e, #16213e);
+  --m-ferry: light-dark(#00627a, #2fd3ee);
+  --m-ferry-bg: light-dark(#00708a, #00708a);
+  --m-ferry-fg: light-dark(#ffffff, #ffffff);
 }
 
 html, body, #root { height: 100%; }
@@ -60,7 +67,17 @@ body {
 
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 
-.mode-chip { background: var(--chip-bg); color: var(--chip-fg); }
+/* Route plate: enamel fill, condensed lettering, painted pinstripe inset */
+.mode-chip {
+  background: var(--chip-bg);
+  color: var(--chip-fg);
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 2px var(--chip-bg), inset 0 0 0 3px rgb(255 255 255 / 0.6);
+}
+.font-display { font-family: var(--font-display); }
 .skeleton { background: var(--bg-muted); border-radius: 6px; animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) {
@@ -85,10 +102,10 @@ body {
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* Route chooser / hover popups */
-.wp-popup .maplibregl-popup-content { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); font: 500 13px/1.3 var(--font-sans); }
+.wp-popup .maplibregl-popup-content { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; box-shadow: 0 4px 14px rgb(22 33 62 / 0.18); font: 500 14px/1.3 var(--font-sans); }
 .wp-popup .maplibregl-popup-tip { display: none; }
 .wp-popup .maplibregl-popup-close-button { width: 32px; height: 32px; font-size: 18px; color: var(--fg-muted); }
 .wp-popup-title { margin: 0 28px 8px 0; color: var(--fg-muted); font-size: 12px; }
 .wp-popup-list { display: flex; flex-wrap: wrap; gap: 6px; }
-.wp-popup-chip { min-height: 36px; min-width: 44px; padding: 0 10px; border-radius: 8px; font-weight: 600; border: 0; cursor: pointer; }
+.wp-popup-chip { min-height: 36px; min-width: 44px; padding: 0 10px; font-size: 15px; border: 0; cursor: pointer; }
 .wp-hover { pointer-events: none; }

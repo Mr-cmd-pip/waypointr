@@ -156,7 +156,7 @@ export default function MapView(props) {
       const hits = routesAt(e.point, 6);
       map.getCanvas().style.cursor = hits.length ? 'pointer' : '';
       if (!hits.length || popup.isOpen()) { hover.remove(); return; }
-      const text = hits.slice(0, 8).map((h) => h.label).join(' · ') + (hits.length > 8 ? ` +${hits.length - 8}` : '');
+      const text = hits.slice(0, 8).map((h) => h.label).join(', ') + (hits.length > 8 ? ` +${hits.length - 8}` : '');
       hover.setLngLat(e.lngLat).setText(text).addTo(map);
     });
     map.getCanvas().addEventListener('mouseleave', () => hover.remove());
@@ -225,7 +225,7 @@ export default function MapView(props) {
       btn.dataset.featured = String(!!p.featured);
       btn.setAttribute('aria-label', `${p.name}, ${kindLabel(p.kind)}`);
       btn.title = p.name;
-      btn.innerHTML = `<span style="display:grid;place-items:center;width:${p.featured ? 30 : 24}px;height:${p.featured ? 30 : 24}px;border-radius:${ferry ? '50%' : '7px'};background:var(--bg);color:var(--m-${ferry ? 'ferry' : 'provincial_bus'});border:2px solid currentColor;box-shadow:0 1px 3px rgb(0 0 0/.25)">${ferry ? modeIconMarkup.ferry : modeIconMarkup.bus}</span>`;
+      btn.innerHTML = `<span style="display:grid;place-items:center;width:${p.featured ? 30 : 24}px;height:${p.featured ? 30 : 24}px;border-radius:${ferry ? '50%' : '7px'};background:var(--bg);color:${ferry ? 'var(--m-ferry)' : 'var(--fg)'};border:2px solid currentColor;box-shadow:0 1px 3px rgb(0 0 0/.25)">${ferry ? modeIconMarkup.ferry : modeIconMarkup.bus}</span>`;
       btn.addEventListener('click', (e) => { e.stopPropagation(); propsRef.current.onPlaceClick(p.id); });
       return new maplibregl.Marker({ element: btn }).setLngLat(p.coord).addTo(map);
     });
@@ -243,7 +243,7 @@ export default function MapView(props) {
       if (existing) { existing.setLngLat(c); continue; }
       const div = document.createElement('div');
       div.setAttribute('aria-hidden', 'true');
-      div.innerHTML = `<span style="display:grid;place-items:center;width:28px;height:28px;border-radius:50%;font:700 13px/1 var(--font-sans);color:#fff;background:${role === 'from' ? '#111827' : '#e5484d'};border:3px solid #fff;box-shadow:0 1px 4px rgb(0 0 0/.35)">${role === 'from' ? 'A' : 'B'}</span>`;
+      div.innerHTML = `<span style="display:grid;place-items:center;width:28px;height:28px;border-radius:50%;font:700 13px/1 var(--font-sans);color:#fff;background:${role === 'from' ? '#16213e' : '#c8102e'};border:3px solid #fff;box-shadow:0 1px 4px rgb(0 0 0/.35)">${role === 'from' ? 'A' : 'B'}</span>`;
       endpointMarkers.current[role] = new maplibregl.Marker({ element: div }).setLngLat(c).addTo(map);
     }
   }, [props.endpoints.from, props.endpoints.to]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -279,7 +279,7 @@ export default function MapView(props) {
 function Legend() {
   const [open, setOpen] = useState(() => matchMedia('(min-width: 900px)').matches);
   return (
-    <div className="absolute top-3 left-3 z-[1] max-w-[13rem] rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm shadow-sm">
+    <div className="absolute top-3 left-3 z-[1] max-w-[13rem] rounded-md border border-[var(--border)] bg-[var(--bg)] text-sm">
       <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex min-h-10 w-full items-center justify-between gap-3 px-3 font-medium">
         Legend <span aria-hidden className="text-[var(--fg-muted)]">{open ? '–' : '+'}</span>
       </button>
@@ -292,7 +292,7 @@ function Legend() {
               <span>{MODE_META[m].label}</span>
             </li>
           ))}
-          <li className="flex items-center gap-2 pt-1 text-[var(--fg-muted)]"><span className="grid size-[18px] place-items-center rounded-[5px] border-2 border-[var(--m-provincial_bus)]" aria-hidden /> Bus terminal</li>
+          <li className="flex items-center gap-2 pt-1 text-[var(--fg-muted)]"><span className="grid size-[18px] place-items-center rounded-[5px] border-2 border-[var(--fg)]" aria-hidden /> Bus terminal</li>
           <li className="flex items-center gap-2 text-[var(--fg-muted)]"><span className="grid size-[18px] place-items-center rounded-full border-2 border-[var(--m-ferry)]" aria-hidden /> Port / ferry terminal</li>
         </ul>
       )}
@@ -385,7 +385,7 @@ function addLayers(map) {
   map.addLayer({ id: 'plan-walk', type: 'line', source: 'plan', filter: ['==', ['get', 'kind'], 'walk'], layout: { 'line-cap': 'round' }, paint: { 'line-color': resolve('var(--fg-muted)'), 'line-width': 3.5, 'line-dasharray': [0.1, 1.8] } });
   if (hasGlyphs) map.addLayer({ id: 'plan-labels', type: 'symbol', source: 'plan', filter: ['==', ['get', 'kind'], 'ride'], layout: { 'symbol-placement': 'line-center', 'text-field': ['get', 'label'], 'text-font': font, 'text-size': 13 }, paint: { 'text-color': resolve('var(--fg)'), 'text-halo-color': casing, 'text-halo-width': 2 } });
   map.addLayer({ id: 'plan-points', type: 'circle', source: 'plan-points', paint: { 'circle-radius': 6, 'circle-color': casing, 'circle-stroke-width': 3, 'circle-stroke-color': resolve('var(--fg)') } });
-  map.addLayer({ id: 'vehicles', type: 'circle', source: 'vehicles', paint: { 'circle-radius': 7, 'circle-color': '#e5484d', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } });
+  map.addLayer({ id: 'vehicles', type: 'circle', source: 'vehicles', paint: { 'circle-radius': 7, 'circle-color': '#c8102e', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } });
 }
 
 function resolve(value) {

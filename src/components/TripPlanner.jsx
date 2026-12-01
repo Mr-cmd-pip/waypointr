@@ -56,10 +56,14 @@ function Steps({ option, data }) {
                 Ride <a className="font-semibold underline underline-offset-2" href={href('route', r.groupId, { r: r.id, rev: l.reversed ? 1 : null })}>{r.code ? `${MODE_META[r.mode].label} ${r.code}` : r.name}</a>
                 {r.to || r.from ? ` towards ${l.reversed ? r.from || '…' : r.to || '…'}` : ''}
               </p>
-              <p className="text-[var(--fg-muted)]">Board at {stopName(l.from)} · get off at {stopName(l.to)}</p>
+              <p className="text-[var(--fg-muted)]">Board at {stopName(l.from)}, get off at {stopName(l.to)}</p>
               <p className="text-[var(--fg-muted)]">
-                {l.stopIds.length - 1} stop{l.stopIds.length === 2 ? '' : 's'} · {formatDistance(l.distM)} · ~{formatDuration(l.min)} + ~{l.waitMin} min wait
-                {' · '}{l.fare != null ? `${peso(l.fare)} est.${r.mode === 'provincial_bus' ? ' (ordinary class)' : ''}` : 'fare unverified'}
+                {[
+                  `${l.stopIds.length - 1} stop${l.stopIds.length === 2 ? '' : 's'}`,
+                  formatDistance(l.distM),
+                  `~${formatDuration(l.min)} + ~${l.waitMin} min wait`,
+                  l.fare != null ? `${peso(l.fare)} est.${r.mode === 'provincial_bus' ? ' (ordinary class)' : ''}` : 'fare unverified',
+                ].join(', ')}
               </p>
               {l.departure && <p className="mt-1 font-medium"><Icon.Clock size={14} className="mr-1 inline" />{l.departure} <span className="font-normal text-[var(--fg-muted)]">(schedule from OSM)</span></p>}
               {l.traffic && <p className="mt-1 text-[var(--fg-muted)]">Slower than usual: {l.traffic} (estimate)</p>}
@@ -148,7 +152,7 @@ export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwa
           </p>
         ) : (
           <>
-            <h3 className="mb-2 text-xs font-semibold tracking-wide text-[var(--fg-muted)] uppercase">{result.options.length} option{result.options.length === 1 ? '' : 's'}</h3>
+            <h3 className="font-display mb-2 text-[17px] font-semibold text-[var(--fg-muted)]">{result.options.length} option{result.options.length === 1 ? '' : 's'}</h3>
             <ul className="space-y-2">
               {result.options.map((o, i) => {
                 const on = i === selected;
@@ -181,7 +185,7 @@ export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwa
                         })}
                       </span>
                       <span className="mt-1.5 block text-sm text-[var(--fg-muted)]">
-                        {o.transfers ? `${o.transfers} transfer${o.transfers > 1 ? 's' : ''} · ` : rides.length ? 'Direct · ' : ''}
+                        {o.transfers ? `${o.transfers} transfer${o.transfers > 1 ? 's' : ''}, ` : rides.length ? 'Direct, ' : ''}
                         {formatDistance(o.walkM)} walking
                       </span>
                     </button>

@@ -2,7 +2,7 @@
   "name": "waypointr",
   "private": true,
   "version": "0.1.0",
-  "description": "WayPointr \u2014 Every route to and from Cebu.",
+  "description": "WayPointr — Every route to and from Cebu.",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -17,6 +17,8 @@
     "audit:contrast": "node scripts/contrast-audit.mjs"
   },
   "dependencies": {
+    "@fontsource/barlow": "^5.3.0",
+    "@fontsource/barlow-condensed": "^5.3.0",
     "maplibre-gl": "^6.20.0",
     "prop-types": "^15.8.1",
     "react": "^19.3.1",
