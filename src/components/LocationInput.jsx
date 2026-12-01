@@ -85,7 +85,9 @@ export default function LocationInput({ label, letter, value, index, saved, onCh
           aria-autocomplete="list"
           aria-activedescendant={showList && active >= 0 ? `${id}-opt-${active}` : undefined}
           value={text}
-          placeholder={label}
+          name={letter === 'A' ? 'from' : 'to'}
+          spellCheck={false}
+          placeholder={`${label}, e.g. ${letter === 'A' ? 'Ayala Center' : 'Pier 1'}…`}
           autoComplete="off"
           enterKeyHint="search"
           onChange={(e) => { setText(e.target.value); setOpen(true); setActive(-1); if (value) { typing.current = true; onChange(null); } }}

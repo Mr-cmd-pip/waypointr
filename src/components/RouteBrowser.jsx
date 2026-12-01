@@ -11,7 +11,7 @@ export function RouteRow({ group, fav, onToggleFav }) {
   const r = group.primary;
   const title = r.from && r.to ? `${r.from} ↔ ${r.to}` : r.name;
   return (
-    <li className="flex items-center gap-1">
+    <li className="flex items-center gap-1 [contain-intrinsic-size:auto_56px] [content-visibility:auto]">
       <a href={href('route', group.id)} className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-2 hover:bg-[var(--bg-subtle)]">
         <span className="w-[5.5rem] shrink-0"><ModeBadge mode={r.mode} code={r.code} /></span>
         <span className="min-w-0">
@@ -49,7 +49,9 @@ export default function RouteBrowser({ data, query, modes, onQuery, onModes, fav
           type="search"
           value={query}
           onChange={(e) => onQuery(e.target.value)}
-          placeholder="Code, place or destination — e.g. 13C, Talamban"
+          name="route-search"
+          spellCheck={false}
+          placeholder="13C, Talamban, SM City…"
           autoComplete="off"
           enterKeyHint="search"
           className="h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] pr-3 pl-10 text-base placeholder:text-[var(--fg-muted)]"

@@ -5,11 +5,11 @@ import { href } from '../lib/router.js';
 import { Icon, ModeIcon } from './icons.jsx';
 import { FilterChip, ModeBadge, SkeletonList } from './ui.jsx';
 import LocationInput from './LocationInput.jsx';
+import { peso } from '../lib/format.js';
 import { legPieces } from '../lib/routeView.js';
 
 const hasGap = (r, l, data) => legPieces(r, l, data.stopById).some((p) => p.kind === 'gap');
 
-const peso = (n) => `₱${n % 1 ? n.toFixed(2) : n}`;
 const clock = (d) => (d ? d.toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit', hour12: false }) : '');
 const LABELS = { fastest: 'Fastest', 'fewest-transfers': 'Fewest transfers', 'least-walking': 'Least walking' };
 /** Local "YYYY-MM-DDTHH:MM" for <input type="datetime-local">. */
@@ -124,16 +124,16 @@ export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwa
 
       <fieldset className="mt-3 flex flex-wrap items-center gap-2">
         <legend className="sr-only">Departure time</legend>
-        <div role="radiogroup" aria-label="When" className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--bg-muted)] p-1 text-sm">
-          <button type="button" role="radio" aria-checked={!departAt} onClick={() => onDepart(null)}
+        <div role="group" aria-label="When" className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--bg-muted)] p-1 text-sm">
+          <button type="button" aria-pressed={!departAt} onClick={() => onDepart(null)}
             className={`min-h-10 rounded-lg px-3 ${!departAt ? 'bg-[var(--bg)] font-semibold shadow-sm' : 'text-[var(--fg-muted)]'}`}>Leave now</button>
-          <button type="button" role="radio" aria-checked={!!departAt} onClick={() => !departAt && onDepart(localIso(new Date()))}
+          <button type="button" aria-pressed={!!departAt} onClick={() => !departAt && onDepart(localIso(new Date()))}
             className={`min-h-10 rounded-lg px-3 ${departAt ? 'bg-[var(--bg)] font-semibold shadow-sm' : 'text-[var(--fg-muted)]'}`}>Depart at…</button>
         </div>
         {departAt && (
           <label className="flex items-center gap-2 text-sm">
             <span className="sr-only">Departure date and time</span>
-            <input type="datetime-local" value={departAt} onChange={(e) => e.target.value && onDepart(e.target.value)}
+            <input type="datetime-local" name="depart-at" value={departAt} onChange={(e) => e.target.value && onDepart(e.target.value)}
               className="h-11 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] px-3" />
           </label>
         )}

@@ -16,7 +16,7 @@ export function ModeBadge({ mode, code, size = 'sm' }) {
       style={chipStyle(mode)}
     >
       <ModeIcon mode={mode} size={big ? 20 : 15} />
-      <span>{code || meta.short}</span>
+      <span translate="no">{code || meta.short}</span>
       <span className="sr-only">{` (${meta.label})`}</span>
     </span>
   );
@@ -80,7 +80,8 @@ StarButton.propTypes = { active: PropTypes.bool, onClick: PropTypes.func.isRequi
 
 export function SkeletonList({ rows = 6 }) {
   return (
-    <div aria-busy="true" aria-label="Loading" className="space-y-3">
+    <div role="status" aria-busy="true" className="space-y-3">
+      <span className="sr-only">Loading…</span>
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="flex items-center gap-3 py-1">
           <div className="skeleton h-7 w-14" />

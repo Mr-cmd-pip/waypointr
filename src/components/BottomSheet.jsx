@@ -23,6 +23,8 @@ export default function BottomSheet({ snap, onSnap, header, children, onHeight }
   }, []);
 
   const height = drag ?? heightFor(snap, vh);
+  const full = heightFor('full', vh);
+  const hidden = Math.max(0, full - height);
   useEffect(() => { if (drag === null) onHeight?.(heightFor(snap, vh)); }, [snap, vh, drag, onHeight]);
 
   const onPointerDown = (e) => {
@@ -67,7 +69,13 @@ export default function BottomSheet({ snap, onSnap, header, children, onHeight }
     <section
       aria-label="WayPointr panel"
       className="fixed inset-x-0 bottom-0 z-20 flex flex-col rounded-t-2xl border-t border-[var(--border)] bg-[var(--bg)] shadow-[0_-8px_30px_rgb(0_0_0/0.18)]"
-      style={{ height, transition: drag === null ? 'height 260ms cubic-bezier(.2,.8,.2,1)' : 'none', paddingBottom: 'env(safe-area-inset-bottom)' }}
+      // Fixed full height, moved with transform (compositor-only, no layout per frame)
+      style={{
+        height: full,
+        transform: `translateY(${hidden}px)`,
+        transition: drag === null ? 'transform 260ms cubic-bezier(.2,.8,.2,1)' : 'none',
+        paddingBottom: 'env(safe-area-inset-bottom)',
+      }}
     >
       <div
         className="shrink-0 touch-none select-none"
@@ -89,7 +97,8 @@ export default function BottomSheet({ snap, onSnap, header, children, onHeight }
         </button>
         {header}
       </div>
-      <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6">{children}</div>
+      {/* pad by the off-screen part so the end of the content can always scroll into view */}
+      <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain px-4" style={{ paddingBottom: hidden + 24 }}>{children}</div>
     </section>
   );
 }

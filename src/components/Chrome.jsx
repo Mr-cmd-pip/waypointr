@@ -8,7 +8,7 @@ export function Brand({ compact = false }) {
     <a href={href('routes')} className="inline-flex items-center gap-2 rounded-lg" aria-label="WayPointr home">
       <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" width={compact ? 26 : 30} height={compact ? 26 : 30} />
       <span className="leading-none">
-        <span className={`font-display block font-extrabold tracking-tight ${compact ? 'text-[22px]' : 'text-[26px]'}`}>WayPointr</span>
+        <span translate="no" className={`font-display block font-extrabold tracking-tight ${compact ? 'text-[22px]' : 'text-[26px]'}`}>WayPointr</span>
         {!compact && <span className="mt-0.5 block text-xs text-[var(--fg-muted)]">Every route to and from Cebu.</span>}
       </span>
     </a>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 import { href, encodePoint } from '../lib/router.js';
 import { correctionUrl } from '../lib/corrections.js';
@@ -8,6 +8,7 @@ import { Icon, ModeIcon } from './icons.jsx';
 import { ExternalLink, PanelHeader, Section, SkeletonList, StarButton, Unverified } from './ui.jsx';
 import { RouteRow } from './RouteBrowser.jsx';
 import { ScheduleText } from './RouteDetail.jsx';
+import { formatDate } from '../lib/format.js';
 
 const isFerry = (k) => k === 'ferry_terminal' || k === 'port';
 
@@ -23,7 +24,7 @@ PlaceIcon.propTypes = { kind: PropTypes.string.isRequired };
 function PlaceRow({ p }) {
   const n = p.routeIds.length;
   return (
-    <li>
+    <li className="[contain-intrinsic-size:auto_56px] [content-visibility:auto]">
       <a href={href('place', p.id)} className="flex min-h-14 items-center gap-3 rounded-xl px-2 py-2 hover:bg-[var(--bg-subtle)]">
         <PlaceIcon kind={p.kind} />
         <span className="min-w-0 flex-1">
@@ -55,11 +56,12 @@ export function PlacesList({ data }) {
   return (
     <div>
       <label htmlFor="place-search" className="sr-only">Search terminals and ports</label>
-      <input id="place-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search terminals, piers and ports"
+      <input id="place-search" name="place-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Pier 1, South Bus Terminal…"
+        autoComplete="off" spellCheck={false}
         className="h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] px-3 text-base placeholder:text-[var(--fg-muted)]" />
-      <div role="radiogroup" aria-label="Type" className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-muted)] p-1 text-sm">
+      <div role="group" aria-label="Show" className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-muted)] p-1 text-sm">
         {[['all', 'All'], ['bus', 'Bus & jeep'], ['ferry', 'Ports']].map(([k, l]) => (
-          <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
+          <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}
             className={`min-h-10 rounded-lg ${kind === k ? 'bg-[var(--bg)] font-semibold shadow-sm' : 'text-[var(--fg-muted)]'}`}>{l}</button>
         ))}
       </div>
@@ -94,7 +96,7 @@ export function PlaceDetail({ data, place, favs }) {
         <div className="flex items-start gap-3">
           <PlaceIcon kind={place.kind} />
           <div className="min-w-0 flex-1">
-            <h2 id="place-title" className="text-xl leading-tight font-semibold">{place.name}</h2>
+            <h2 id="place-title" className="font-display text-[26px] leading-tight font-bold text-balance">{place.name}</h2>
             <p className="text-sm text-[var(--fg-muted)]">{kindLabel(place.kind)}{place.operator ? `, run by ${place.operator}` : ''}</p>
           </div>
           <StarButton active={saved} onClick={() => favs.togglePlace({ id: place.id, name: place.name, coord: place.coord, kind: place.kind })} label={saved ? 'Remove from saved places' : 'Save place'} />
@@ -138,7 +140,7 @@ export function PlaceDetail({ data, place, favs }) {
       <Section title="Source">
         <p className="text-sm text-[var(--fg-muted)]">
           <ExternalLink href={place.source.url}>OpenStreetMap {place.source.osmType} {place.source.osmId}</ExternalLink>
-          {place.lastVerified ? `, last verified or edited ${place.lastVerified}` : <>{' '}<Unverified>date unknown</Unverified></>}
+          {place.lastVerified ? <>, last verified or edited <time dateTime={place.lastVerified}>{formatDate(place.lastVerified)}</time></> : <>{' '}<Unverified>date unknown</Unverified></>}
         </p>
         <p className="mt-2 text-sm"><ExternalLink href={correctionUrl({ id: place.id, title: place.name, osmUrl: place.source.url, coord: place.coord })}>Report a correction</ExternalLink></p>
       </Section>
@@ -149,12 +151,34 @@ PlaceDetail.propTypes = { data: PropTypes.object.isRequired, place: PropTypes.ob
 
 /** Saved routes and places. */
 export function SavedView({ data, favs }) {
+  // Removing is instant; an Undo stays available for a few seconds.
+  const [removed, setRemoved] = useState(/** @type {{kind:'route'|'place', item:any, name:string}|null} */ (null));
+  useEffect(() => {
+    if (!removed) return undefined;
+    const t = setTimeout(() => setRemoved(null), 8000);
+    return () => clearTimeout(t);
+  }, [removed]);
   if (!data) return <SkeletonList rows={3} />;
   const groups = favs.routes.map((id) => data.groupById.get(id)).filter(Boolean);
+  const removeRoute = (id) => {
+    const g = data.groupById.get(id);
+    favs.toggleRoute(id);
+    setRemoved({ kind: 'route', item: id, name: g?.primary.code || g?.primary.name || 'route' });
+  };
+  const removePlace = (p) => {
+    favs.togglePlace(p);
+    setRemoved({ kind: 'place', item: p, name: p.name });
+  };
+  const undo = () => {
+    if (!removed) return;
+    if (removed.kind === 'route') favs.toggleRoute(removed.item);
+    else favs.togglePlace(removed.item);
+    setRemoved(null);
+  };
   return (
     <div>
       <Section title="Saved routes">
-        {groups.length ? <ul className="-mx-2">{groups.map((g) => <RouteRow key={g.id} group={g} fav onToggleFav={favs.toggleRoute} />)}</ul>
+        {groups.length ? <ul className="-mx-2">{groups.map((g) => <RouteRow key={g.id} group={g} fav onToggleFav={removeRoute} />)}</ul>
           : <p className="text-sm text-[var(--fg-muted)]">Tap the star on any route to keep it here.</p>}
       </Section>
       <Section title="Saved places">
@@ -168,12 +192,20 @@ export function SavedView({ data, favs }) {
                   <span className="truncate font-medium">{p.name}</span>
                 </a>
                 <a href={href('plan', null, { to: encodePoint(p.coord, p.name) })} className="min-h-11 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-[var(--bg-subtle)]">Go</a>
-                <StarButton active onClick={() => favs.togglePlace(p)} label={`Remove ${p.name}`} />
+                <StarButton active onClick={() => removePlace(p)} label={`Remove ${p.name}`} />
               </li>
             ))}
           </ul>
         ) : <p className="text-sm text-[var(--fg-muted)]">Save terminals, ports or trip endpoints to reach them quickly.</p>}
       </Section>
+      <div role="status" aria-live="polite">
+        {removed && (
+          <p className="mt-4 flex items-center justify-between gap-3 rounded-md bg-[var(--fg)] py-2 pr-2 pl-4 text-sm text-[var(--bg)]">
+            Removed {removed.name}.
+            <button type="button" onClick={undo} className="min-h-10 rounded bg-[var(--bg)] px-3 font-semibold text-[var(--fg)]">Undo</button>
+          </p>
+        )}
+      </div>
       <p className="mt-6 text-xs text-[var(--fg-muted)]">Saved items stay on this device only.</p>
     </div>
   );

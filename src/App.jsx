@@ -31,18 +31,26 @@ export default function App() {
   const desktop = useMediaQuery('(min-width: 900px)');
   const favs = useFavorites();
 
-  const [query, setQuery] = useState('');
-  const [modes, setModes] = useState(/** @type {Set<string>} */ (new Set()));
+  // Route search and filters: local state for responsive typing, mirrored into the URL
+  const [query, setQuery] = useState(() => (loc.view === 'routes' ? loc.params.get('q') || '' : ''));
+  const [modes, setModes] = useState(/** @type {() => Set<string>} */ (() => new Set(loc.view === 'routes' ? (loc.params.get('modes') || '').split(',').filter(Boolean) : [])));
   const [snap, setSnap] = useState(/** @type {'peek'|'half'|'full'} */ ('half'));
   const [sheetH, setSheetH] = useState(0);
   const [picking, setPicking] = useState(/** @type {'from'|'to'|null} */ (null));
   const [focus, setFocus] = useState(/** @type {{coord:[number, number], key:string}|null} */ (null));
-  const [selected, setSelected] = useState(0);
   const [locateError, setLocateError] = useState(/** @type {string|null} */ (null));
   const [result, setResult] = useState({ status: 'idle', options: [] });
 
   const view = TAB_OF[loc.view] ? loc.view : 'routes';
   const tab = TAB_OF[view];
+
+  // Keep the route list's search and filters in the URL (replace, not push, so typing
+  // doesn't flood history) so reloads and shared links restore them.
+  useEffect(() => {
+    if (view !== 'routes') return;
+    const h = href('routes', null, { q: query.trim() || null, modes: modes.size ? [...modes].join(',') : null });
+    if (location.hash !== h && !(h === '#/' && !location.hash)) history.replaceState(history.state, '', h);
+  }, [view, query, modes]);
 
   /* ---------- route detail ---------- */
   const group = view === 'route' && data ? data.groupById.get(loc.id) : null;
@@ -72,11 +80,18 @@ export default function App() {
     }));
   }, [planFrom, planTo, planModes, planAt]);
 
+  const selected = Math.max(0, Number(loc.params.get('opt')) || 0);
+  const setSelected = useCallback((i) => {
+    const p = new URLSearchParams(loc.params);
+    if (i) p.set('opt', String(i)); else p.delete('opt');
+    const qs = p.toString();
+    location.replace(`#/plan${qs ? `?${qs}` : ''}`);
+  }, [loc.params]);
+
   const planKey = view === 'plan' && planFrom && planTo ? `${loc.params.get('from')}|${loc.params.get('to')}|${planModes.join(',')}|${planAt || 'now'}` : '';
   useEffect(() => {
     if (!planKey || !data) { setResult({ status: 'idle', options: [] }); return undefined; }
     setResult({ status: 'loading', options: [] });
-    setSelected(0);
     // let the skeleton paint before the (synchronous) search
     const t = setTimeout(() => {
       const departAt = planAt && !Number.isNaN(new Date(planAt).getTime()) ? new Date(planAt) : new Date();
@@ -152,6 +167,11 @@ export default function App() {
     if (r) navigate(href('route', r.groupId, { r: r.id }));
   }, [data]);
   const onPlaceClick = useCallback((id) => navigate(href('place', id)), []);
+  /** Link target for a route id (map chooser links support Cmd/middle-click). */
+  const routeHref = useCallback((id) => {
+    const r = data?.routeById.get(id);
+    return r ? href('route', r.groupId, { r: r.id }) : href('routes');
+  }, [data]);
   const onMapClick = useCallback((coord) => {
     if (!picking) return;
     setPlan({ [picking]: { coord, name: 'Dropped pin' } });
@@ -202,7 +222,7 @@ export default function App() {
   else content = <RouteBrowser data={data} query={query} modes={modes} onQuery={setQuery} onModes={setModes} favs={favs} />;
 
   const map = (
-    <Suspense fallback={<div className="skeleton h-full w-full rounded-none" aria-label="Loading map" />}>
+    <Suspense fallback={<div role="status" className="skeleton h-full w-full rounded-none"><span className="sr-only">Loading map…</span></div>}>
     <MapView
       scheme={scheme}
       routes={mapRoutes}
@@ -217,6 +237,7 @@ export default function App() {
       focus={focus}
       padding={desktop ? { top: 0, bottom: 0, left: 0, right: 0 } : { top: 0, bottom: sheetH, left: 0, right: 0 }}
       onRouteClick={onRouteClick}
+      routeHref={routeHref}
       onPlaceClick={onPlaceClick}
       onMapClick={onMapClick}
     />
@@ -224,7 +245,7 @@ export default function App() {
   );
 
   const pickBanner = picking && (
-    <div role="status" className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 rounded-full bg-[var(--fg)] py-2 pr-2 pl-4 text-sm font-medium text-[var(--bg)] shadow-lg">
+    <div role="status" className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 rounded-full bg-[var(--fg)] py-2 pr-2 pl-4 text-sm font-medium text-[var(--bg)] shadow-lg">
       Tap the map to set the {picking === 'from' ? 'starting point' : 'destination'}
       <button type="button" onClick={() => setPicking(null)} className="min-h-9 rounded-full bg-[var(--bg)] px-3 text-[var(--fg)]">Cancel</button>
     </div>
@@ -236,7 +257,7 @@ export default function App() {
         <a href="#panel" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded focus:bg-[var(--bg)] focus:p-2">Skip to panel</a>
         <aside className="flex h-full w-[420px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg)]">
           <header className="flex items-center justify-between px-5 pt-4 pb-3">
-            <Brand />
+            <h1 className="m-0"><Brand /></h1>
             <ThemeToggle scheme={scheme} onToggle={toggle} />
           </header>
           <div className="px-5 pb-3"><SectionNav current={tab} /></div>
@@ -252,6 +273,7 @@ export default function App() {
 
   return (
     <div className="relative h-full overflow-hidden">
+      <a href="#panel" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded focus:bg-[var(--bg)] focus:p-2">Skip to panel</a>
       <div className="absolute inset-0">{map}</div>
       {pickBanner}
       <BottomSheet
@@ -261,14 +283,14 @@ export default function App() {
         header={
           <div className="px-4 pb-3">
             <div className="mb-2 flex items-center justify-between">
-              <Brand compact />
+              <h1 className="m-0"><Brand compact /></h1>
               <ThemeToggle scheme={scheme} onToggle={toggle} />
             </div>
             <SectionNav current={tab} />
           </div>
         }
       >
-        <main id="panel" onFocus={() => snap === 'peek' && setSnap('half')}>
+        <main id="panel" tabIndex={-1} onFocus={() => snap === 'peek' && setSnap('half')}>
           {content}
           <Footer meta={data?.meta} />
         </main>

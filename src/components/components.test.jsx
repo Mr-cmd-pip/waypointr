@@ -92,7 +92,10 @@ describe('TripPlanner', () => {
 
   it('switches to a chosen departure time', () => {
     render(<TripPlanner {...props} />);
-    fireEvent.click(screen.getByRole('radio', { name: 'Depart at…' }));
+    const later = screen.getByRole('button', { name: 'Depart at…' });
+    expect(later.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Leave now' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(later);
     expect(props.onDepart).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/));
   });
 
@@ -127,6 +130,8 @@ describe('RouteBrowser', () => {
 
   it('shows a skeleton while loading', () => {
     render(<RouteBrowser data={null} query="" modes={new Set()} onQuery={() => {}} onModes={() => {}} favs={favs} />);
-    expect(screen.getByLabelText('Loading')).toBeTruthy();
+    const status = screen.getByRole('status');
+    expect(status.getAttribute('aria-busy')).toBe('true');
+    expect(status.textContent).toMatch(/Loading…/);
   });
 });

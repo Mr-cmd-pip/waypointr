@@ -165,13 +165,17 @@ export function bboxOf(lines) {
   return [a, b, c, d];
 }
 
+const metres = new Intl.NumberFormat('en-PH', { style: 'unit', unit: 'meter', maximumFractionDigits: 0 });
+const kmOne = new Intl.NumberFormat('en-PH', { style: 'unit', unit: 'kilometer', minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const kmWhole = new Intl.NumberFormat('en-PH', { style: 'unit', unit: 'kilometer', maximumFractionDigits: 0 });
+
 /**
- * Format metres as "350 m" / "2.4 km".
+ * Format metres as "350 m" / "2.4 km" / "12 km" (Intl unit formatting).
  * @param {number} m
  */
 export function formatDistance(m) {
-  if (m < 950) return `${Math.max(10, Math.round(m / 10) * 10)} m`;
-  return `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
+  if (m < 950) return metres.format(Math.max(10, Math.round(m / 10) * 10));
+  return (m < 10000 ? kmOne : kmWhole).format(m / 1000);
 }
 
 /**

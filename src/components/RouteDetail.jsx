@@ -4,6 +4,7 @@ import { MODE_META, chipStyle } from '../lib/modes.js';
 import { href } from '../lib/router.js';
 import { correctionUrl } from '../lib/corrections.js';
 import { orderedStops } from '../lib/routeView.js';
+import { peso, pesoRateFmt, formatDate } from '../lib/format.js';
 import { Icon, ModeIcon } from './icons.jsx';
 import { ExternalLink, PanelHeader, Section, StarButton, Unverified } from './ui.jsx';
 import LiveStatus from './LiveStatus.jsx';
@@ -21,7 +22,7 @@ export function FareText({ fare, discounts }) {
   return (
     <span className="block space-y-1">
       <span className="block">
-        {f ? <>₱{f.base} for the first {f.baseKm} km, then ₱{f.perKm.toFixed(2)}/km</> : fare.text}
+        {f ? <>{peso(f.base)} for the first {f.baseKm} km, then {pesoRateFmt(f.perKm)}/km</> : fare.text}
       </span>
       <span className="block text-sm text-[var(--fg-muted)]">
         {fare.source?.url ? <ExternalLink href={fare.source.url}>{basis}</ExternalLink> : basis}
@@ -85,7 +86,7 @@ export default function RouteDetail({ data, group, variants, variant, onFocus, f
           </span>
           <span className="my-3 w-0.5 shrink-0 rounded bg-current opacity-40" aria-hidden />
           <span className="flex min-w-0 flex-1 flex-col justify-center gap-1 px-4 py-3">
-            <h2 id="route-title" className="text-[24px] leading-[1.05] font-bold">{title}</h2>
+            <h2 id="route-title" className="text-[24px] leading-[1.05] font-bold text-balance">{title}</h2>
             <span className="flex items-center gap-1.5 font-sans text-sm font-medium opacity-90">
               <ModeIcon mode={r.mode} size={16} />{MODE_META[r.mode].label}
               {r.modeSource === 'inferred' && <span className="opacity-80">(type inferred, unverified)</span>}
@@ -99,14 +100,13 @@ export default function RouteDetail({ data, group, variants, variant, onFocus, f
       </PanelHeader>
 
       {/* Direction toggle */}
-      <div role="radiogroup" aria-label="Direction" className="grid gap-1 rounded-xl bg-[var(--bg-muted)] p-1" style={{ gridTemplateColumns: `repeat(${Math.min(variants.length, 2)}, minmax(0,1fr))` }}>
+      <nav aria-label="Direction" className="grid gap-1 rounded-xl bg-[var(--bg-muted)] p-1" style={{ gridTemplateColumns: `repeat(${Math.min(variants.length, 2)}, minmax(0,1fr))` }}>
         {variants.map((v) => {
           const on = v.key === variant.key;
           return (
             <a
               key={v.key}
-              role="radio"
-              aria-checked={on}
+              aria-current={on ? 'page' : undefined}
               href={href('route', group.id, { r: v.route.id, rev: v.reversed ? 1 : null })}
               className={`flex min-h-12 flex-col justify-center rounded-lg px-3 py-1.5 text-sm ${on ? 'bg-[var(--bg)] font-semibold shadow-sm' : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'}`}
             >
@@ -116,7 +116,7 @@ export default function RouteDetail({ data, group, variants, variant, onFocus, f
             </a>
           );
         })}
-      </div>
+      </nav>
       {variant.status === 'unmapped' && (
         <p role="note" className="mt-2 flex gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
           <Icon.Alert size={18} className="text-amber-600 dark:text-amber-400" />
@@ -174,7 +174,7 @@ export default function RouteDetail({ data, group, variants, variant, onFocus, f
       <Section title="Source">
         <p className="text-sm text-[var(--fg-muted)]">
           <ExternalLink href={r.source.url}>OpenStreetMap relation {r.source.osmId}</ExternalLink>
-          {r.lastVerified ? `, last verified or edited ${r.lastVerified}` : ', verification date unknown'}
+          {r.lastVerified ? <>, last verified or edited <time dateTime={r.lastVerified}>{formatDate(r.lastVerified)}</time></> : ', verification date unknown'}
         </p>
         <p className="mt-2 text-sm">
           <ExternalLink href={correctionUrl({ id: r.id, title: r.name, osmUrl: r.source.url, coord: mid })}>Report a correction</ExternalLink>

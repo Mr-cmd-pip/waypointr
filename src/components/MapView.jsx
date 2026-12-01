@@ -7,6 +7,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { MODES, MODE_META, modeColors } from '../lib/modes.js';
 import { ModeIcon, modeIconMarkup } from './icons.jsx';
 import { kindLabel } from '../hooks/useTransitData.js';
+import { href } from '../lib/router.js';
 
 /**
  * Basemap: OpenFreeMap vector tiles (OpenStreetMap data, no API key).
@@ -129,14 +130,15 @@ export default function MapView(props) {
         const list = document.createElement('div');
         list.className = 'wp-popup-list';
         for (const h of hits.slice(0, 12)) {
-          const b = document.createElement('button');
-          b.type = 'button';
+          // a real link, so Cmd/Ctrl/middle-click open the route in a new tab
+          const b = document.createElement('a');
+          b.href = propsRef.current.routeHref(h.id);
           b.className = 'mode-chip wp-popup-chip';
           b.style.setProperty('--chip-bg', `var(--m-${h.mode}-bg)`);
           b.style.setProperty('--chip-fg', `var(--m-${h.mode}-fg)`);
           b.textContent = h.label;
           b.setAttribute('aria-label', `Show route ${h.label} (${MODE_META[h.mode].label})`);
-          b.addEventListener('click', () => { popup.remove(); propsRef.current.onRouteClick(h.id); });
+          b.addEventListener('click', () => popup.remove());
           list.appendChild(b);
         }
         root.appendChild(list);
@@ -218,15 +220,16 @@ export default function MapView(props) {
     if (!map) return;
     placeMarkers.current.forEach((m) => m.remove());
     placeMarkers.current = props.places.map((p) => {
-      const btn = document.createElement('button');
+      // links (not buttons): they navigate, and support Cmd/Ctrl/middle-click
+      const btn = document.createElement('a');
       const ferry = p.kind === 'ferry_terminal' || p.kind === 'port';
-      btn.type = 'button';
+      btn.href = href('place', p.id);
       btn.className = 'wp-marker';
       btn.dataset.featured = String(!!p.featured);
       btn.setAttribute('aria-label', `${p.name}, ${kindLabel(p.kind)}`);
       btn.title = p.name;
       btn.innerHTML = `<span style="display:grid;place-items:center;width:${p.featured ? 30 : 24}px;height:${p.featured ? 30 : 24}px;border-radius:${ferry ? '50%' : '7px'};background:var(--bg);color:${ferry ? 'var(--m-ferry)' : 'var(--fg)'};border:2px solid currentColor;box-shadow:0 1px 3px rgb(0 0 0/.25)">${ferry ? modeIconMarkup.ferry : modeIconMarkup.bus}</span>`;
-      btn.addEventListener('click', (e) => { e.stopPropagation(); propsRef.current.onPlaceClick(p.id); });
+      btn.addEventListener('click', (e) => e.stopPropagation()); // don't also trigger a map click
       return new maplibregl.Marker({ element: btn }).setLngLat(p.coord).addTo(map);
     });
     updateMarkerVisibility(map, placeMarkers.current);
@@ -267,7 +270,7 @@ export default function MapView(props) {
       <div ref={el} className="h-full w-full" />
       <Legend />
       {failed && (
-        <p role="status" className="absolute top-3 left-1/2 -translate-x-1/2 rounded-lg bg-[var(--bg)] px-3 py-2 text-sm shadow">
+        <p role="status" className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 rounded-lg bg-[var(--bg)] px-3 py-2 text-sm shadow">
           Basemap unavailable (offline?). Routes are still shown.
         </p>
       )}
@@ -279,7 +282,7 @@ export default function MapView(props) {
 function Legend() {
   const [open, setOpen] = useState(() => matchMedia('(min-width: 900px)').matches);
   return (
-    <div className="absolute top-3 left-3 z-[1] max-w-[13rem] rounded-md border border-[var(--border)] bg-[var(--bg)] text-sm">
+    <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-[max(0.75rem,env(safe-area-inset-left))] z-[1] max-w-[13rem] rounded-md border border-[var(--border)] bg-[var(--bg)] text-sm">
       <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex min-h-10 w-full items-center justify-between gap-3 px-3 font-medium">
         Legend <span aria-hidden className="text-[var(--fg-muted)]">{open ? '–' : '+'}</span>
       </button>
@@ -315,6 +318,7 @@ MapView.propTypes = {
   padding: PropTypes.object.isRequired,
   onRouteClick: PropTypes.func.isRequired,
   onPlaceClick: PropTypes.func.isRequired,
+  routeHref: PropTypes.func.isRequired,
   onMapClick: PropTypes.func.isRequired,
 };
 
