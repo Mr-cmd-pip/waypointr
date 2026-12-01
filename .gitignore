@@ -6,3 +6,5 @@ data/fetch.log
 # Raw Overpass responses (~6.6 MB). Recreate with `npm run data:fetch`.
 # The generated dataset in public/data/ is committed.
 data/raw/
+# Local knowledge graph from /graphify (rebuild with /graphify)
+graphify-out/
