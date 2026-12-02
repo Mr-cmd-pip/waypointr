@@ -52,6 +52,7 @@ const FALLBACK_STYLE = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'ba
 export default function MapView(props) {
   const el = useRef(/** @type {HTMLDivElement|null} */ (null));
   const mapRef = useRef(/** @type {maplibregl.Map|null} */ (null));
+  const userMoved = useRef(false);
   const propsRef = useRef(props);
   propsRef.current = props;
   const [ready, setReady] = useState(0); // bumps on every style load
@@ -163,6 +164,7 @@ export default function MapView(props) {
     });
     map.getCanvas().addEventListener('mouseleave', () => hover.remove());
     map.on('zoomend', () => updateMarkerVisibility(map, placeMarkers.current));
+    map.on('movestart', (e) => { if (e.originalEvent) userMoved.current = true; });
     mapRef.current = map;
     return () => map.remove();
   }, []);
@@ -252,12 +254,16 @@ export default function MapView(props) {
   }, [props.endpoints.from, props.endpoints.to]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---- camera ---- */
+  // Refit when the fit target changes, and again when the bottom sheet's height
+  // settles (on first load it measures after the fit), unless the user has
+  // panned or zoomed since.
+  useEffect(() => { userMoved.current = false; }, [props.fit?.key]);
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !props.fit) return;
+    if (!map || !props.fit || userMoved.current) return;
     const [a, b, c, d] = props.fit.bounds;
     map.fitBounds([[a, b], [c, d]], { padding: pad(props.padding), maxZoom: 15.5, duration: reduceMotion() ? 0 : 700 });
-  }, [props.fit?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [props.fit?.key, props.padding.bottom]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const map = mapRef.current;

@@ -13,7 +13,7 @@ export function RouteRow({ group, fav, onToggleFav }) {
   return (
     <li className="flex items-center gap-1 [contain-intrinsic-size:auto_56px] [content-visibility:auto]">
       <a href={href('route', group.id)} className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-2 hover:bg-[var(--bg-subtle)]">
-        <span className="w-[5.5rem] shrink-0"><ModeBadge mode={r.mode} code={r.code} /></span>
+        <span className="w-[5.5rem] shrink-0"><ModeBadge mode={r.mode} code={r.code} fill /></span>
         <span className="min-w-0">
           <span className="block truncate font-medium">{title}</span>
           <span className="block truncate text-sm text-[var(--fg-muted)]">

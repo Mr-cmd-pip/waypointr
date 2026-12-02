@@ -5,14 +5,15 @@ import { Icon, ModeIcon } from './icons.jsx';
 
 /**
  * Route badge: icon + code (or short mode label). Never colour-only.
- * @param {{mode:string, code?:string|null, size?:'sm'|'lg'}} props
+ * `fill` stretches the plate to its column so a list reads as a rack of equal signboards.
+ * @param {{mode:string, code?:string|null, size?:'sm'|'lg', fill?:boolean}} props
  */
-export function ModeBadge({ mode, code, size = 'sm' }) {
+export function ModeBadge({ mode, code, size = 'sm', fill = false }) {
   const meta = MODE_META[mode];
   const big = size === 'lg';
   return (
     <span
-      className={`mode-chip inline-flex items-center gap-1 tabular-nums ${big ? 'px-3 py-1.5 text-lg' : 'px-2 py-1 text-[15px] leading-none'}`}
+      className={`mode-chip items-center gap-1 tabular-nums ${fill ? 'flex w-full justify-between px-2 py-1.5 text-lg leading-none' : big ? 'inline-flex px-3 py-1.5 text-lg' : 'inline-flex px-2 py-1 text-[15px] leading-none'}`}
       style={chipStyle(mode)}
     >
       <ModeIcon mode={mode} size={big ? 20 : 15} />
@@ -21,7 +22,7 @@ export function ModeBadge({ mode, code, size = 'sm' }) {
     </span>
   );
 }
-ModeBadge.propTypes = { mode: PropTypes.string.isRequired, code: PropTypes.string, size: PropTypes.oneOf(['sm', 'lg']) };
+ModeBadge.propTypes = { mode: PropTypes.string.isRequired, code: PropTypes.string, size: PropTypes.oneOf(['sm', 'lg']), fill: PropTypes.bool };
 
 /** "Unverified" pill used wherever data is missing. */
 export function Unverified({ children = 'Unverified' }) {
