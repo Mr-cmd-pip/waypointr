@@ -32,6 +32,7 @@ export const Icon = {
   Swap: (p) => <Svg {...p}><path d="M7 4v16M3 8l4-4 4 4M17 20V4M21 16l-4 4-4-4" /></Svg>,
   Locate: (p) => <Svg {...p}><circle cx="12" cy="12" r="3.5" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /><circle cx="12" cy="12" r="7.5" /></Svg>,
   Pin: (p) => <Svg {...p}><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></Svg>,
+  Local: (p) => <Svg {...p}><path d="M5 16V9.5L7 5h10l2 4.5V16zM5 16v2.5M19 16v2.5M5 11h14" /><circle cx="8.5" cy="13.5" r="1" /><circle cx="15.5" cy="13.5" r="1" /></Svg>,
   Walk: (p) => <Svg {...p}><circle cx="13" cy="4" r="1.8" /><path d="m9 21 2.5-6.5L14 17v4M7 12l2.5-4.5L13 7l2.5 4 3 1M11.5 14.5 12 9" /></Svg>,
   Close: (p) => <Svg {...p}><path d="M6 6l12 12M18 6 6 18" /></Svg>,
   Back: (p) => <Svg {...p}><path d="M15 5 8 12l7 7" /></Svg>,

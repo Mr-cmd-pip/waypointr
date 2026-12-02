@@ -64,3 +64,26 @@ export const PROFILES = {
   fewestTransfers: { transferPenalty: 25 },
   leastWalking: { walkWeight: 4 },
 };
+
+/**
+ * Local transport: the tricycles, taxis, habal-habal and unmapped buses that
+ * connect a port to the mapped network, or the far side of a crossing to the
+ * destination. Not in OSM, so speed, wait and reach are assumptions, and the
+ * UI shows these legs as estimates with an unknown fare.
+ */
+export const LOCAL = {
+  /** Average door-to-door speed, km/h. */
+  speedKmh: 25,
+  /** Expected wait to find a ride, minutes. */
+  waitMin: 10,
+  /** Road distance ≈ straight-line × this. */
+  detour: 1.3,
+  /** Furthest straight-line reach of one local leg, metres. */
+  maxM: 40000,
+  /** Gaps up to this many metres are walked rather than ridden. */
+  walkMaxM: 1500,
+  /** A port links to at most this many of its nearest land stops. */
+  links: 4,
+  /** Nearest stops tried when the start or destination is beyond walking reach. */
+  accessCount: 8,
+};

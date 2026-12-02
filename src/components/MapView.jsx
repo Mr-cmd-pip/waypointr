@@ -29,7 +29,7 @@ const FALLBACK_STYLE = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'ba
  * @typedef {Object} MapData
  * @property {import('../data/schema.js').Route[]} routes        background routes
  * @property {{route: import('../data/schema.js').Route, stops: {coord:[number, number], name:string|null, derived:boolean}[]}|null} highlight
- * @property {{kind:'walk'|'ride', mode?:string, coords:[number, number][], label?:string}[]} plan
+ * @property {{kind:'walk'|'local'|'ride'|'gap', mode?:string, coords:[number, number][], label?:string}[]} plan
  * @property {{coord:[number, number], role:'board'|'alight'}[]} planPoints
  * @property {{from?:[number, number]|null, to?:[number, number]|null}} endpoints
  * @property {import('../data/schema.js').Place[]} places
@@ -393,6 +393,8 @@ function addLayers(map) {
   // sections where OSM has no route line: thin dotted, clearly not a road path
   map.addLayer({ id: 'plan-gap', type: 'line', source: 'plan', filter: ['==', ['get', 'kind'], 'gap'], layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 2.5, 'line-opacity': 0.8, 'line-dasharray': [0.1, 2.2] } });
   map.addLayer({ id: 'plan-walk', type: 'line', source: 'plan', filter: ['==', ['get', 'kind'], 'walk'], layout: { 'line-cap': 'round' }, paint: { 'line-color': resolve('var(--fg-muted)'), 'line-width': 3.5, 'line-dasharray': [0.1, 1.8] } });
+  // local transport (not mapped): straight connector, longer dashes than walking
+  map.addLayer({ id: 'plan-local', type: 'line', source: 'plan', filter: ['==', ['get', 'kind'], 'local'], layout: { 'line-cap': 'butt' }, paint: { 'line-color': resolve('var(--fg)'), 'line-width': 3, 'line-opacity': 0.75, 'line-dasharray': [3, 2] } });
   if (hasGlyphs) map.addLayer({ id: 'plan-labels', type: 'symbol', source: 'plan', filter: ['==', ['get', 'kind'], 'ride'], layout: { 'symbol-placement': 'line-center', 'text-field': ['get', 'label'], 'text-font': font, 'text-size': 13 }, paint: { 'text-color': resolve('var(--fg)'), 'text-halo-color': casing, 'text-halo-width': 2 } });
   map.addLayer({ id: 'plan-points', type: 'circle', source: 'plan-points', paint: { 'circle-radius': 6, 'circle-color': casing, 'circle-stroke-width': 3, 'circle-stroke-color': resolve('var(--fg)') } });
   map.addLayer({ id: 'vehicles', type: 'circle', source: 'vehicles', paint: { 'circle-radius': 7, 'circle-color': '#c8102e', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } });

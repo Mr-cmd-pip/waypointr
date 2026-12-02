@@ -126,7 +126,10 @@ export default function App() {
     const points = [];
     for (const l of option.legs) {
       if (l.type === 'walk') lines.push({ kind: 'walk', coords: [l.from.coord, l.to.coord] });
-      else {
+      else if (l.type === 'local') {
+        lines.push({ kind: 'local', coords: [l.from.coord, l.to.coord] });
+        points.push({ coord: l.from.coord, role: 'board' }, { coord: l.to.coord, role: 'alight' });
+      } else {
         const r = data.routeById.get(l.routeId);
         for (const p of legPieces(r, l, data.stopById)) lines.push({ kind: p.kind, mode: r.mode, coords: p.coords, label: p.kind === 'ride' ? r.code || '' : '' });
         points.push({ coord: l.from.coord, role: 'board' }, { coord: l.to.coord, role: 'alight' });

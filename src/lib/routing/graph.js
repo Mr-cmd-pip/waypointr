@@ -10,6 +10,7 @@
  *  - board:  foot → ride   (wait + transfer penalty added per query; see planner.js)
  *  - ride:   ride → ride   along a pattern (cost = in-vehicle time)
  *  - alight: ride → foot   (cost 0)
+ *  - local:  foot → foot   port ↔ land stop by unmapped local transport (see linkPorts)
  *
  * A *pattern* is one travel direction of a route. Bidirectional (PTv1)
  * relations yield two patterns. One-way relations whose return is not mapped
@@ -17,7 +18,7 @@
  *
  * @typedef {import('../../data/schema.js').Route} Route
  * @typedef {import('../../data/schema.js').Stop} Stop
- * @typedef {{to:number, cost:number, kind:'walk'|'board'|'ride'|'alight', dist:number, pattern:number}} Edge
+ * @typedef {{to:number, cost:number, kind:'walk'|'board'|'ride'|'alight'|'local', dist:number, pattern:number}} Edge
  * @typedef {{id:number, routeId:string, reversed:boolean, assumed:boolean, stopIdx:number[], dist:number[]}} Pattern
  * @typedef {Object} Graph
  * @property {Stop[]} stops
@@ -27,10 +28,11 @@
  * @property {Edge[][]} adj
  * @property {{pattern:number, pos:number}[]} rideNodes  index = node - stops.length
  * @property {import('../geo.js').GridIndex} grid
+ * @property {Uint8Array} port  per stop: 0 not a ferry-only stop, 1 port on the mapped (Cebu) side, 2 port across the water
  * @property {typeof import('./config.js').DEFAULTS} opts
  */
 import { haversine, GridIndex } from '../geo.js';
-import { DEFAULTS, SPEED_KMH } from './config.js';
+import { DEFAULTS, SPEED_KMH, LOCAL } from './config.js';
 
 /**
  * Parse an OSM `duration` tag ("hh:mm", "h:mm:ss", "mm") into minutes.
@@ -44,6 +46,14 @@ export function parseDurationMin(s) {
   if (parts.length === 1) return parts[0];
   return parts[0] * 60 + parts[1] + (parts[2] || 0) / 60;
 }
+
+/**
+ * Whether a route is a service people can board. A route=ferry relation in the
+ * national highway network (e.g. "AH26: Sea Route (Cebu-Ormoc)") is the
+ * highway's sea segment, not a sailing: it stays on the map but not in plans.
+ * @param {Route} r
+ */
+export const boardable = (r) => !(r.mode === 'ferry' && r.network === 'ph:nhn');
 
 /**
  * Build the graph.
@@ -61,6 +71,7 @@ export function buildGraph(routes, stops, options = {}) {
   /** @type {Pattern[]} */
   const patterns = [];
   for (const r of routes) {
+    if (!boardable(r)) continue;
     const idx = r.stops.map((s) => stopIndex.get(s.stopId)).filter((i) => i !== undefined);
     if (idx.length < 2) continue;
     const cum = cumulativeDistances(r, idx, stops, opts.rideDetour);
@@ -117,7 +128,74 @@ export function buildGraph(routes, stops, options = {}) {
     }
   }
 
-  return { stops, stopIndex, routes: routeById, patterns, adj, rideNodes, grid, opts };
+  const port = linkPorts(stops, routeById, adj, opts);
+  return { stops, stopIndex, routes: routeById, patterns, adj, rideNodes, grid, opts, port };
+}
+
+/**
+ * Connect ports that have no land stop within transfer distance to the mapped
+ * network, so a plan can include the ride to and from the pier.
+ *
+ * Only the end of a crossing that lies on the mapped side gets links: a ferry
+ * stop counts as mapped-side when its nearest land stop is closer than the
+ * nearest land stop of some other stop on the same sailing. The far end
+ * (Tubigon, Ormoc, Getafe…) is never linked to Cebu stops across the water.
+ * Gaps up to LOCAL.walkMaxM become walks; longer ones become local-transport
+ * edges.
+ * @param {Stop[]} stops
+ * @param {Map<string, Route>} routeById
+ * @param {Edge[][]} adj
+ * @param {typeof DEFAULTS} opts
+ * @returns {Uint8Array}
+ */
+function linkPorts(stops, routeById, adj, opts) {
+  const S = stops.length;
+  const port = new Uint8Array(S);
+  const isFerry = (/** @type {string} */ id) => routeById.get(id)?.mode === 'ferry';
+  const land = [];
+  for (let i = 0; i < S; i++) if (stops[i].routeIds.some((id) => routeById.has(id) && !isFerry(id))) land.push(i);
+  /** @type {Map<number, {j:number, d:number}[]>} */
+  const nearest = new Map();
+  const near = (i) => {
+    let n = nearest.get(i);
+    if (!n) {
+      n = land.map((j) => ({ j, d: haversine(stops[i].coord, stops[j].coord) })).sort((a, b) => a.d - b.d).slice(0, LOCAL.links);
+      nearest.set(i, n);
+    }
+    return n;
+  };
+  const gap = (i) => near(i)[0]?.d ?? Infinity;
+  const stopIndex = new Map(stops.map((s, i) => [s.id, i]));
+
+  for (let i = 0; i < S; i++) {
+    const ferries = stops[i].routeIds.filter(isFerry);
+    if (!ferries.length || ferries.length !== stops[i].routeIds.length) continue;
+    const mappedSide = ferries.some((id) => {
+      const others = routeById.get(id).stops.map((s) => stopIndex.get(s.stopId)).filter((j) => j !== undefined && j !== i);
+      return others.some((j) => gap(i) < gap(j));
+    });
+    port[i] = mappedSide ? 1 : 2;
+    if (!mappedSide || gap(i) <= opts.transferRadius) continue;
+    for (const { j, d } of near(i)) {
+      if (d > LOCAL.maxM) break;
+      if (d <= LOCAL.walkMaxM) {
+        const w = d * opts.walkDetour;
+        adj[i].push({ to: j, cost: w / opts.walkSpeed, kind: 'walk', dist: w, pattern: -1 });
+        adj[j].push({ to: i, cost: w / opts.walkSpeed, kind: 'walk', dist: w, pattern: -1 });
+      } else {
+        const r = d * LOCAL.detour;
+        const cost = localMin(r);
+        adj[i].push({ to: j, cost, kind: 'local', dist: r, pattern: -1 });
+        adj[j].push({ to: i, cost, kind: 'local', dist: r, pattern: -1 });
+      }
+    }
+  }
+  return port;
+}
+
+/** Minutes for a local-transport ride of `roadM` metres, wait included. */
+export function localMin(roadM) {
+  return LOCAL.waitMin + roadM / ((LOCAL.speedKmh * 1000) / 60);
 }
 
 /**

@@ -19,15 +19,19 @@ const localIso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).to
 function FareLine({ option }) {
   const { amount, complete } = option.fare;
   const rides = option.legs.filter((l) => l.type === 'ride').length;
+  const local = option.legs.some((l) => l.type === 'local');
   if (!rides) return <span>Free</span>;
   if (complete) return <span>{peso(amount)} est.</span>;
+  const ridesKnown = option.legs.every((l) => l.type !== 'ride' || l.fare != null);
+  if (local && amount != null) return <span>{peso(amount)} + {ridesKnown ? 'local fares' : 'unverified'}</span>;
   if (amount != null) return <span>{peso(amount)} + unverified</span>;
   return <span className="text-[var(--fg-muted)]">Fare unverified</span>;
 }
 FareLine.propTypes = { option: PropTypes.object.isRequired };
 
-function stopName(s) {
+function stopName(s, ferry = false) {
   if (!s) return 'the start';
+  if (s.derived && ferry) return s.name && !/unmapped/i.test(s.name) ? `the landing at ${s.name}` : 'the ferry landing';
   if (s.derived) return s.name ? `the pick-up point ${s.name}` : 'an unmarked pick-up point';
   return s.name || 'an unnamed stop';
 }
@@ -47,6 +51,19 @@ function Steps({ option, data }) {
             </li>
           );
         }
+        if (l.type === 'local') {
+          return (
+            <li key={i} className="flex gap-3">
+              <Icon.Local className="mt-0.5 shrink-0 text-[var(--fg-muted)]" />
+              <div className="text-sm">
+                <p>
+                  Take a tricycle, taxi or local bus to <strong>{l.to.stopId ? stopName(l.to) : l.to.name || 'your destination'}</strong>
+                </p>
+                <p className="text-[var(--fg-muted)]">About {formatDistance(l.distM)}, ~{formatDuration(l.min)} + ~{l.waitMin} min wait. Not mapped in OSM, so the time is an estimate and the fare is unknown.</p>
+              </div>
+            </li>
+          );
+        }
         const r = data.routeById.get(l.routeId);
         return (
           <li key={i} className="flex gap-3">
@@ -56,7 +73,7 @@ function Steps({ option, data }) {
                 Ride <a className="font-semibold underline underline-offset-2" href={href('route', r.groupId, { r: r.id, rev: l.reversed ? 1 : null })}>{r.code ? `${MODE_META[r.mode].label} ${r.code}` : r.name}</a>
                 {r.to || r.from ? ` towards ${l.reversed ? r.from || '…' : r.to || '…'}` : ''}
               </p>
-              <p className="text-[var(--fg-muted)]">Board at {stopName(l.from)}, get off at {stopName(l.to)}</p>
+              <p className="text-[var(--fg-muted)]">Board at {stopName(l.from, r.mode === 'ferry')}, get off at {stopName(l.to, r.mode === 'ferry')}</p>
               <p className="text-[var(--fg-muted)]">
                 {[
                   `${l.stopIds.length - 1} stop${l.stopIds.length === 2 ? '' : 's'}`,
@@ -157,6 +174,7 @@ export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwa
               {result.options.map((o, i) => {
                 const on = i === selected;
                 const rides = o.legs.filter((l) => l.type === 'ride');
+                const moving = o.legs.filter((l) => l.type !== 'walk');
                 return (
                   <li key={o.signature} className={`rounded-xl border p-3 ${on ? 'border-[var(--fg)]' : 'border-[var(--border)]'}`}>
                     <button type="button" onClick={() => onSelect(i)} aria-expanded={on} className="w-full text-left">
@@ -174,15 +192,18 @@ export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwa
                       </span>
                       <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         {rides.length === 0 && <span className="inline-flex items-center gap-1 text-sm"><Icon.Walk size={16} /> Walk</span>}
-                        {rides.map((l, j) => {
-                          const r = data.routeById.get(l.routeId);
-                          return (
-                            <span key={j} className="inline-flex items-center gap-1.5">
-                              {j > 0 && <Icon.Chevron size={14} className="text-[var(--fg-muted)]" />}
-                              <ModeBadge mode={r.mode} code={r.code} />
-                            </span>
-                          );
-                        })}
+                        {moving.map((l, j) => (
+                          <span key={j} className="inline-flex items-center gap-1.5">
+                            {j > 0 && <Icon.Chevron size={14} className="text-[var(--fg-muted)]" />}
+                            {l.type === 'local' ? (
+                              <span className="inline-flex items-center gap-1 rounded border border-dashed border-[var(--fg-muted)] px-1.5 py-0.5 text-sm text-[var(--fg-muted)]">
+                                <Icon.Local size={15} />Local
+                              </span>
+                            ) : (
+                              <ModeBadge mode={data.routeById.get(l.routeId).mode} code={data.routeById.get(l.routeId).code} />
+                            )}
+                          </span>
+                        ))}
                       </span>
                       <span className="mt-1.5 block text-sm text-[var(--fg-muted)]">
                         {o.transfers ? `${o.transfers} transfer${o.transfers > 1 ? 's' : ''}, ` : rides.length ? 'Direct, ' : ''}
@@ -195,7 +216,7 @@ export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwa
               })}
             </ul>
             <p className="mt-3 text-xs text-[var(--fg-muted)]">
-              Times are estimates from distance, typical speeds and assumed rush-hour traffic. Waits use OSM schedules where mapped (some ferries, CEBRT, 11A), otherwise typical waits. Fares are estimated from the LTFRB fare matrix effective 2026-09-28 (jeepneys and ordinary provincial buses; air-con buses charge more), or from OSM tags where no matrix applies. City buses and ferries stay unverified.
+              Times are estimates from distance, typical speeds and assumed rush-hour traffic. Waits use OSM schedules where mapped (some ferries, CEBRT, 11A), otherwise typical waits. Fares are estimated from the LTFRB fare matrix effective 2026-09-28 (jeepneys and ordinary provincial buses; air-con buses charge more), or from OSM tags where no matrix applies. City buses and ferries stay unverified. To and from ports that OSM doesn’t connect to a mapped route, plans include local transport (tricycle, taxi or an unmapped bus) with estimated times and no fare.
               {data.meta.discounts && ` ${data.meta.discounts.eligible.join(', ').replace(/^./, (c) => c.toUpperCase())} get ${data.meta.discounts.percent}% off.`}
             </p>
           </>

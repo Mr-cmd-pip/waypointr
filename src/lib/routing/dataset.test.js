@@ -61,4 +61,25 @@ describe.skipIf(!has)('real dataset', () => {
     const modes = opts.flatMap((o) => o.legs.filter((l) => l.type === 'ride').map((l) => byId.get(l.routeId).mode));
     expect(modes).toContain('ferry');
   });
+
+  it('cross-island trip includes the land legs and the crossing (Talamban → Tubigon)', () => {
+    const tintay = place(/Tintay PUJ Terminal/);
+    const opts = planTrip(g, { coord: tintay.coord }, { coord: [123.97, 9.953] }); // Tubigon, Bohol
+    const modes = (o) => o.legs.filter((l) => l.type === 'ride').map((l) => byId.get(l.routeId).mode);
+    expect(opts.some((o) => modes(o).includes('ferry') && modes(o).some((m) => m.startsWith('jeep')))).toBe(true);
+  });
+
+  it('reaches a port beyond walking distance by local transport (Colon → Bantayan)', () => {
+    const opts = planTrip(g, { coord: [123.9005, 10.2955] }, { coord: [123.799, 11.156] }); // Santa Fe
+    expect(opts.length).toBeGreaterThan(0);
+    const [o] = opts;
+    expect(o.legs.some((l) => l.type === 'local')).toBe(true);
+    expect(o.legs.some((l) => l.type === 'ride' && byId.get(l.routeId).mode === 'ferry')).toBe(true);
+  });
+
+  it('drops roundabout crossings (Mandaue → Getafe)', () => {
+    const opts = planTrip(g, { coord: [123.942, 10.333] }, { coord: [124.153, 10.148] });
+    const best = Math.min(...opts.map((o) => o.totalMin));
+    expect(opts.every((o) => o.totalMin <= Math.max(best * 2, best + 90))).toBe(true);
+  });
 });

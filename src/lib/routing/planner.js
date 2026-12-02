@@ -21,6 +21,16 @@
  * @property {number} distM
  * @property {number} min
  *
+ * @typedef {Object} LocalLeg  Tricycle, taxi, habal-habal or an unmapped bus: not in OSM, so estimated.
+ * @property {'local'} type
+ * @property {{coord:LngLat, name:string|null, stopId?:string}} from
+ * @property {{coord:LngLat, name:string|null, stopId?:string}} to
+ * @property {number} distM          Estimated road distance.
+ * @property {number} waitMin
+ * @property {number} min            Estimated riding minutes.
+ *
+ * @typedef {WalkLeg|LocalLeg|RideLeg} Leg
+ *
  * @typedef {Object} RideLeg
  * @property {'ride'} type
  * @property {string} routeId
@@ -37,7 +47,7 @@
  * @property {number|null} fare      Estimated fare, or null when unverified.
  *
  * @typedef {Object} TripOption
- * @property {(WalkLeg|RideLeg)[]} legs
+ * @property {Leg[]} legs
  * @property {number} totalMin
  * @property {number} walkM
  * @property {number} transfers
@@ -51,24 +61,44 @@
  */
 import { haversine } from '../geo.js';
 import { MinHeap } from './heap.js';
-import { WAIT_MIN, TRAFFIC, PROFILES } from './config.js';
+import { WAIT_MIN, TRAFFIC, PROFILES, LOCAL } from './config.js';
+import { localMin } from './graph.js';
 import { legFare } from './fares.js';
 import { nextDeparture, parseClock } from './schedule.js';
 
 /**
- * Stops within walking reach of a point, widening the radius until some are found.
+ * Stops within reach of a point, widening the radius until some are found.
+ * Within walking radii the leg is a walk, except to a port further than
+ * LOCAL.walkMaxM, which is a local-transport ride (nobody walks 5 km from a
+ * pier). Beyond the walking radii, the nearest stops up to LOCAL.maxM are
+ * reached by local transport; if the nearest is a port across the water the
+ * point is on another island, so only ports on that side are offered.
  * @param {Graph} g
  * @param {LngLat} coord
- * @returns {{stop:number, dist:number}[]}
+ * @returns {{stop:number, dist:number, local:boolean}[]}
  */
 export function accessStops(g, coord) {
   const { accessRadii, walkDetour } = g.opts;
+  const served = (/** @type {{value:number}} */ h) => g.stops[h.value].routeIds.length > 0;
   for (const r of accessRadii) {
-    const served = g.grid.within(coord, r).filter((h) => g.stops[h.value].routeIds.length > 0);
-    if (served.length) return served.slice(0, 60).map((h) => ({ stop: h.value, dist: h.distance * walkDetour }));
+    const hits = g.grid.within(coord, r).filter(served);
+    if (hits.length)
+      return hits.slice(0, 60).map((h) => {
+        const local = g.port[h.value] > 0 && h.distance > LOCAL.walkMaxM;
+        return { stop: h.value, dist: h.distance * (local ? LOCAL.detour : walkDetour), local };
+      });
   }
-  return [];
+  let hits = g.grid.within(coord, LOCAL.maxM).filter(served);
+  if (hits.length && g.port[hits[0].value] === 2) hits = hits.filter((h) => g.port[h.value] === 2);
+  return hits.slice(0, LOCAL.accessCount).map((h) => ({ stop: h.value, dist: h.distance * LOCAL.detour, local: true }));
 }
+
+/** Cost and minutes to cover an access or egress distance. */
+const reach = (/** @type {{dist:number, local:boolean}} */ a, /** @type {number} */ walkSpeed, /** @type {number} */ walkWeight) => {
+  if (a.local) { const t = localMin(a.dist); return { t, c: t }; }
+  const t = a.dist / walkSpeed;
+  return { t, c: t * walkWeight };
+};
 
 /**
  * Time multiplier for road travel at a moment.
@@ -94,8 +124,8 @@ const at = (base, min) => (base ? new Date(base.getTime() + min * 60000) : null)
 /**
  * One Dijkstra run.
  * @param {Graph} g
- * @param {{stop:number, dist:number}[]} origins
- * @param {Map<number, {dist:number}>} targets
+ * @param {{stop:number, dist:number, local:boolean}[]} origins
+ * @param {Map<number, {dist:number, local:boolean}>} targets
  * @param {Map<string, number>} routePenalty  extra board cost per route id
  * @param {Set<string>|null} modes  allowed modes (null = all)
  * @param {Profile} prof
@@ -112,12 +142,14 @@ function dijkstra(g, origins, targets, routePenalty, modes, prof) {
   /** @type {Map<number, {wait:number, departure:string|null}>} */
   const boardInfo = new Map();
   const heap = new MinHeap();
+  /** origins reached by local transport: no walk or local link may follow */
+  const localStart = new Uint8Array(S);
   for (const o of origins) {
-    const t = o.dist / walkSpeed;
-    const c = t * prof.walkWeight;
+    const { t, c } = reach(o, walkSpeed, prof.walkWeight);
     if (c < score[o.stop]) {
       score[o.stop] = c;
       elapsed[o.stop] = t;
+      localStart[o.stop] = o.local ? 1 : 0;
       heap.push(o.stop, c);
     }
   }
@@ -129,8 +161,8 @@ function dijkstra(g, origins, targets, routePenalty, modes, prof) {
     if (key >= best) break;
     if (u < S) {
       const t = targets.get(u);
-      if (t && hasRide(prevEdge, prev, u)) {
-        const total = key + (t.dist / walkSpeed) * prof.walkWeight;
+      if (t && hasRide(prevEdge, prev, u) && !(t.local && prevEdge[u]?.kind === 'local')) {
+        const total = key + reach(t, walkSpeed, prof.walkWeight).c;
         if (total < best) { best = total; bestNode = u; }
       }
     }
@@ -138,10 +170,12 @@ function dijkstra(g, origins, targets, routePenalty, modes, prof) {
       let c;
       let dt;
       let info = null;
-      if (e.kind === 'walk') {
-        if (prevEdge[u]?.kind === 'walk') continue; // no chained walks between stops
+      if (e.kind === 'walk' || e.kind === 'local') {
+        // no chained walks or local rides between stops
+        const pk = prevEdge[u]?.kind;
+        if (pk === 'walk' || pk === 'local' || (u < S && prev[u] < 0 && localStart[u])) continue;
         dt = e.cost;
-        c = dt * prof.walkWeight;
+        c = e.kind === 'walk' ? dt * prof.walkWeight : dt;
       } else if (e.kind === 'board') {
         const p = g.patterns[e.pattern];
         const r = g.routes.get(p.routeId);
@@ -156,10 +190,10 @@ function dijkstra(g, origins, targets, routePenalty, modes, prof) {
         const f = r.mode === 'ferry' || r.schedule?.duration ? 1 : trafficAt(at(prof.departAt, elapsed[u])).factor;
         dt = e.cost * f;
         c = dt;
-      } else {
+      } else if (e.kind === 'alight') {
         dt = 0;
         c = 0;
-      }
+      } else continue;
       const nd = key + c;
       if (nd < score[e.to]) {
         score[e.to] = nd;
@@ -192,8 +226,8 @@ function hasRide(prevEdge, prev, u) {
  * @param {Endpoint} from
  * @param {Endpoint} to
  * @param {NonNullable<ReturnType<typeof dijkstra>>} res
- * @param {{stop:number, dist:number}[]} origins
- * @param {Map<number, {dist:number}>} targets
+ * @param {{stop:number, dist:number, local:boolean}[]} origins
+ * @param {Map<number, {dist:number, local:boolean}>} targets
  * @param {Profile} prof
  * @returns {TripOption}
  */
@@ -204,11 +238,13 @@ function toOption(g, from, to, res, origins, targets, prof) {
     const s = g.stops[i];
     return { coord: s.coord, name: s.name, stopId: s.id, derived: s.derived };
   };
-  /** @type {(WalkLeg|RideLeg)[]} */
+  /** @type {Leg[]} */
   const legs = [];
   const access = origins.find((o) => o.stop === res.firstStop);
-  if (access && access.dist > 0)
-    legs.push({ type: 'walk', from: { coord: from.coord, name: from.name || null }, to: st(res.firstStop), distM: access.dist, min: access.dist / walkSpeed });
+  const start = { coord: from.coord, name: from.name || null };
+  if (access?.local) legs.push(localLeg(start, st(res.firstStop), access.dist));
+  else if (access && access.dist > 0)
+    legs.push({ type: 'walk', from: start, to: st(res.firstStop), distM: access.dist, min: access.dist / walkSpeed });
 
   let cur = res.firstStop;
   /** @type {RideLeg|null} */
@@ -221,6 +257,9 @@ function toOption(g, from, to, res, origins, targets, prof) {
         prevLeg.distM += e.dist;
         prevLeg.min += e.dist / walkSpeed;
       } else legs.push({ type: 'walk', from: st(cur), to: st(e.to), distM: e.dist, min: e.dist / walkSpeed });
+      cur = e.to;
+    } else if (e.kind === 'local') {
+      legs.push(localLeg(st(cur), st(e.to), e.dist));
       cur = e.to;
     } else if (e.kind === 'board') {
       const p = g.patterns[e.pattern];
@@ -241,23 +280,60 @@ function toOption(g, from, to, res, origins, targets, prof) {
       ride.stopIds.push(g.stops[stopI].id);
       ride.to = st(stopI);
     } else if (e.kind === 'alight' && ride) {
-      ride.fare = legFare(g.routes.get(ride.routeId).fare, ride.distM);
+      const r = g.routes.get(ride.routeId);
+      ride.fare = legFare(r.fare, ride.distM);
+      if (r.mode === 'ferry') nameLandings(ride, r);
       legs.push(ride);
       ride = null;
       cur = e.to;
     }
   }
   const egress = targets.get(res.lastStop);
-  if (egress && egress.dist > 0)
-    legs.push({ type: 'walk', from: st(res.lastStop), to: { coord: to.coord, name: to.name || null }, distM: egress.dist, min: egress.dist / walkSpeed });
+  const end = { coord: to.coord, name: to.name || null };
+  if (egress?.local) legs.push(localLeg(st(res.lastStop), end, egress.dist));
+  else if (egress && egress.dist > 0)
+    legs.push({ type: 'walk', from: st(res.lastStop), to: end, distM: egress.dist, min: egress.dist / walkSpeed });
+
+  // a landing named after its sailing keeps that name in the legs to and from it
+  const landings = new Map();
+  for (const l of legs) if (l.type === 'ride') for (const e of [l.from, l.to]) if (e.name !== g.stops[g.stopIndex.get(e.stopId)].name) landings.set(e.stopId, e.name);
+  for (const l of legs) for (const e of [l.from, l.to]) if (e.stopId && landings.has(e.stopId)) e.name = landings.get(e.stopId);
 
   return summarise(legs, prof.departAt);
 }
 
-/** @param {(WalkLeg|RideLeg)[]} legs @param {Date|null} departAt @returns {TripOption} */
+/** @returns {LocalLeg} */
+function localLeg(from, to, roadM) {
+  return { type: 'local', from, to, distM: roadM, waitMin: LOCAL.waitMin, min: localMin(roadM) - LOCAL.waitMin };
+}
+
+/**
+ * Ferry landings that OSM doesn't map are derived points named "Ferry landing
+ * (unmapped)", and some piers have no name. Name such an end after the
+ * sailing's endpoint ("Ormoc"), so the leg reads as a crossing. OSM stop order
+ * doesn't always follow from → to, so the name is chosen as the endpoint the
+ * other end's name doesn't already contain ("Cebu Pier 4" → this end is
+ * "Ormoc"); when that can't tell, nothing is renamed.
+ * @param {RideLeg} ride
+ * @param {import('../../data/schema.js').Route} r
+ */
+function nameLandings(ride, r) {
+  if (!r.from || !r.to) return;
+  const has = (/** @type {string|null} */ name, /** @type {string} */ part) => !!name && name.toLowerCase().includes(part.toLowerCase());
+  const pairs = /** @type {const} */ ([[ride.from, ride.to], [ride.to, ride.from]]);
+  for (const [end, other] of pairs) {
+    if (!(end.derived || !end.name) || other.derived) continue;
+    const a = has(other.name, r.from);
+    const b = has(other.name, r.to);
+    if (a !== b) end.name = a ? r.to : r.from;
+  }
+}
+
+/** @param {Leg[]} legs @param {Date|null} departAt @returns {TripOption} */
 function summarise(legs, departAt) {
   const rides = /** @type {RideLeg[]} */ (legs.filter((l) => l.type === 'ride'));
-  const totalMin = legs.reduce((s, l) => s + l.min + (l.type === 'ride' ? l.waitMin : 0), 0);
+  const hasLocal = legs.some((l) => l.type === 'local');
+  const totalMin = legs.reduce((s, l) => s + l.min + (l.type === 'walk' ? 0 : l.waitMin), 0);
   const walkM = legs.filter((l) => l.type === 'walk').reduce((s, l) => s + l.distM, 0);
   const fares = rides.map((r) => r.fare);
   const known = fares.filter((f) => f != null);
@@ -266,7 +342,7 @@ function summarise(legs, departAt) {
     totalMin,
     walkM,
     transfers: Math.max(0, rides.length - 1),
-    fare: { amount: known.length ? known.reduce((a, b) => a + b, 0) : null, complete: rides.length > 0 && fares.every((f) => f != null) },
+    fare: { amount: known.length ? known.reduce((a, b) => a + b, 0) : null, complete: rides.length > 0 && !hasLocal && fares.every((f) => f != null) },
     signature: rides.map((r) => `${r.routeId}${r.reversed ? '~' : ''}`).join('>') || 'walk',
     labels: [],
     departAt,
@@ -321,6 +397,7 @@ export function planTrip(g, from, to, o = {}) {
     }
   }
 
+  pruneDetours(transit);
   labelOptions(transit);
   // keep labelled options, then fill by time
   const ranked = transit.sort((a, b) => a.totalMin - b.totalMin);
@@ -328,6 +405,23 @@ export function planTrip(g, from, to, o = {}) {
   const out = keep.sort((a, b) => a.totalMin - b.totalMin);
   if (walkOnly) out.unshift(walkOnly), out.sort((a, b) => a.totalMin - b.totalMin);
   return out;
+}
+
+/**
+ * Drop options far slower than the fastest (e.g. sailing to Ormoc and back to
+ * reach Getafe), or worse than another on every count (an extra ferry hop via
+ * Mactan), before labelling, since labelled options are always kept.
+ * @param {TripOption[]} list
+ */
+export function pruneDetours(list) {
+  if (!list.length) return;
+  const best = Math.min(...list.map((o) => o.totalMin));
+  const limit = Math.max(best * 2, best + 90);
+  // also drop options another option beats on time, transfers and walking at
+  // once, by a wide margin (a near alternative is still worth offering)
+  const beats = (a, b) => a.totalMin <= b.totalMin - 30 && a.transfers < b.transfers && a.walkM <= b.walkM;
+  const keep = list.filter((o) => o.totalMin <= limit && !list.some((p) => p !== o && beats(p, o)));
+  list.splice(0, list.length, ...keep);
 }
 
 /**

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildGraph, planTrip, legFare, parseDurationMin } from './index.js';
+import { pruneDetours } from './planner.js';
 
 // Synthetic network near Cebu. 0.001° ≈ 110 m.
 const X = 123.9, Y = 10.3;
@@ -135,5 +136,68 @@ describe('time-aware planning', async () => {
     const list = [mk('a', 30, 2, 400), mk('b', 35, 0, 600), mk('c', 40, 1, 100)];
     labelOptions(list);
     expect(list.map((x) => x.labels)).toEqual([['fastest'], ['fewest-transfers'], ['least-walking']]);
+  });
+});
+
+describe('cross-island trips', () => {
+  // land route from a1 (11 km inland) to a5, a pier 3.3 km south of a5, and a ferry to a pier ~41 km away
+  const st = (id, c, routeIds, name = id.toUpperCase()) => ({ id, name, coord: c, derived: false, routeIds, source: { type: 'osm' }, lastVerified: null });
+  const isl = [
+    st('a1', P(0, 0.1), ['a']), st('a2', P(0.02, 0.006), ['a']), st('a3', P(0.02, 0.004), ['a']),
+    st('a4', P(0.02, 0.002), ['a']), st('a5', P(0.02, 0), ['a']),
+    st('pa', P(0.02, -0.03), ['f'], 'Home Pier'), st('pb', P(0.02, -0.4), ['f'], null),
+  ];
+  const land = route('a', ['a1', 'a2', 'a3', 'a4', 'a5'], { direction: 'both', ptVersion: 1 });
+  const ferry = route('f', ['pa', 'pb'], { mode: 'ferry', direction: 'both', ptVersion: 1, from: 'Home', to: 'Faraway' });
+  const g = buildGraph([land, ferry], isl);
+
+  it('links the mapped-side pier to land stops, never the far pier', () => {
+    const local = (id) => g.adj[g.stopIndex.get(id)].filter((e) => e.kind === 'local').map((e) => g.stops[e.to].id);
+    expect(local('pa')).toContain('a5');
+    expect(local('pa')).not.toContain('a1'); // only the pier's nearest land stops
+    expect(local('pb')).toEqual([]);
+    expect(g.port[g.stopIndex.get('pa')]).toBe(1);
+    expect(g.port[g.stopIndex.get('pb')]).toBe(2);
+  });
+
+  it('includes the land ride, the ride to the pier, the crossing and the ride from the far pier', () => {
+    const [opt] = planTrip(g, { coord: P(0, 0.101) }, { coord: P(0.02, -0.43), name: 'Town' });
+    expect(opt.legs.map((l) => l.type)).toEqual(['walk', 'ride', 'local', 'ride', 'local']);
+    const [, jeep, toPier, crossing, onward] = opt.legs;
+    expect(jeep.routeId).toBe('a');
+    expect(toPier.to.stopId).toBe('pa');
+    expect(crossing.routeId).toBe('f');
+    expect(crossing.to.name).toBe('Faraway'); // unnamed pier named after the sailing's end
+    expect(onward.to.name).toBe('Town');
+    expect(onward.from.name).toBe('Faraway'); // same pier, same name
+    expect(opt.walkM).toBeLessThan(200); // local rides are not walking
+    expect(opt.fare.complete).toBe(false);
+  });
+
+  it('works in the other direction', () => {
+    const [opt] = planTrip(g, { coord: P(0.02, -0.43) }, { coord: P(0, 0.101) });
+    expect(opt.legs.map((l) => l.type)).toEqual(['local', 'ride', 'local', 'ride', 'walk']);
+  });
+});
+
+describe('pruneDetours', () => {
+  const o = (totalMin, transfers, walkM) => ({ totalMin, transfers, walkM });
+  it('drops options far slower than the fastest', () => {
+    const list = [o(158, 1, 700), o(750, 4, 700)];
+    pruneDetours(list);
+    expect(list).toEqual([o(158, 1, 700)]);
+  });
+  it('drops options beaten on time, transfers and walking', () => {
+    const list = [o(355, 1, 1900), o(457, 4, 2500), o(300, 3, 2600), o(370, 2, 2000)];
+    pruneDetours(list);
+    expect(list).toEqual([o(355, 1, 1900), o(300, 3, 2600), o(370, 2, 2000)]); // a near alternative stays
+  });
+});
+
+describe('boardable', () => {
+  it('leaves highway sea segments out of plans', () => {
+    const hw = route('hw', ['a1', 'a2'], { mode: 'ferry', network: 'ph:nhn' });
+    expect(buildGraph([hw], stops).patterns).toEqual([]);
+    expect(buildGraph([route('sv', ['a1', 'a2'], { mode: 'ferry' })], stops).patterns.length).toBe(1);
   });
 });
