@@ -1,5 +1,5 @@
 {
-  "$comment": "Verified data layered over OSM. Every entry must cite sources. fareRules apply by mode; per-route entries in `routes` take precedence over fareRules.",
+  "$comment": "Verified data layered over OSM. Every entry must cite sources. fareRules apply by mode; per-route entries in `routes` take precedence over fareRules. addedRoutes: transit lines OSM does not map (Bohol). Stops are OSM place/landmark ids from the dataset; `path: roads` draws the line along the shortest OSM road path between them. Reported fares and times from unofficial listings go in notes, marked unverified.",
   "fareRules": [
     {
       "id": "ltfrb-2026-09-puj-traditional",
@@ -113,6 +113,250 @@
         "note": "Manila Bulletin report of the CBRT fare matrix (based on LTFRB guidelines); not checked against an official DOTr table, and not adjusted for the 28 Sept 2026 fare changes"
       },
       "lastVerified": "2026-03-18"
+    },
+    "man-bohol-oceanjet-ceb-tag": {
+      "fare": {
+        "amount": 960,
+        "text": "₱960 tourist / open air; ₱1,450 business",
+        "label": "OceanJet fare (unverified listing)",
+        "note": "Read from OceanJet's booking engine by travelphil.com on 29 Sep 2026. Other listings show ₱800–₱1,560; fares changed several times in 2026. Excludes the ~₱25 terminal fee."
+      },
+      "source": {
+        "url": "https://www.travelphil.com/en/cebu-bohol-ferry/",
+        "urls": [
+          "https://www.travelphil.com/en/cebu-bohol-ferry/",
+          "https://pamasahe.com/routes/cebu-tagbilaran-oceanjet-schedule-fares"
+        ],
+        "note": "third-party reading of OceanJet's booking engine; not an official fare table"
+      }
+    },
+    "osm-r1243129": {
+      "notes": [
+        "Unverified: boats on the Loboc River are mainly tourist river cruises (often with a buffet), not a scheduled ferry. Check locally before relying on this for travel."
+      ],
+      "source": {
+        "url": "https://www.openstreetmap.org/relation/1243129",
+        "note": "OSM relation tagged only as a ferry; no operator, schedule or fare"
+      }
     }
-  }
+  },
+  "addedRoutes": [
+    {
+      "id": "man-bohol-oceanjet-ceb-tag",
+      "name": "OceanJet: Cebu – Tagbilaran",
+      "from": "Cebu",
+      "to": "Tagbilaran",
+      "mode": "ferry",
+      "operator": "OceanJet",
+      "stops": [
+        "pl-n281446272",
+        "pl-w675863072"
+      ],
+      "path": "none",
+      "schedule": {
+        "openingHours": "Mo-Su 05:10-18:40",
+        "duration": "02:00"
+      },
+      "notes": [
+        "Fast craft, about 2 hours (OceanJet listings and travel guides agree). Service hours are taken as 05:10–18:40, the widest span listed (Pamasahe lists 05:10–18:40 from Cebu and 06:00–18:30 from Tagbilaran; travelphil.com lists 12 sailings from 05:10 to 17:40). OceanJet publishes no fixed timetable, so check before travelling.",
+        "Lite Ferries also runs a slower RoRo between Cebu and Tagbilaran (about 4 hours); it is not shown as a separate route here.",
+        "A terminal fee of about ₱25 is paid at the pier and is not in the fare."
+      ],
+      "sources": [
+        "https://www.travelphil.com/en/cebu-bohol-ferry/",
+        "https://pamasahe.com/routes/cebu-tagbilaran-oceanjet-schedule-fares",
+        "https://12go.asia/en/ferry/cebu/tagbilaran-pier/?z=1864900"
+      ],
+      "verified": "crossing time consistent across sources; fares as read from OceanJet's booking engine by travelphil.com on 29 Sep 2026",
+      "lastVerified": "2026-09-29"
+    },
+    {
+      "id": "man-bohol-ssbt-tag-tub-ant",
+      "name": "Southern Star: Tagbilaran – Tubigon via Antequera",
+      "from": "Tagbilaran",
+      "to": "Tubigon",
+      "mode": "provincial_bus",
+      "operator": "Southern Star Bus Transit",
+      "stops": [
+        "pl-r15323558",
+        "lm-n198521606",
+        "pl-n3521684542"
+      ],
+      "path": "roads",
+      "notes": [
+        "Connects with the Cebu ferries at Tubigon port. Published travel time about 1 h 30 min; departures listed from about 06:15 to 18:00 each way (unverified).",
+        "Reported fares: ₱150 regular / ₱120 discounted (Escape Manila, Sep 2026); ₱170 tourist air-con (Byahi, Pamasahe). Unverified: listed by third-party sites (Byahi, Pamasahe, Escape Manila), which disagree with each other and cite no official fare matrix. The estimate shown uses the LTFRB ordinary-bus rate; Southern Star mostly runs air-con buses, which charge more."
+      ],
+      "sources": [
+        "https://byahi.ph/bohol/routes/SSBT-TUB-TAG-ANT",
+        "https://byahi.ph/bohol/terminals/2",
+        "https://pamasahe.com/routes/tagbilaran-tubigon-southern-star-bus-transit-schedule-fares",
+        "https://www.escapemanila.com/new-bus-fare-visayas/"
+      ],
+      "verified": "route and via town from Byahi (checked 9 Oct 2026) and Pamasahe; stops located from OSM",
+      "lastVerified": "2026-10-09"
+    },
+    {
+      "id": "man-bohol-ssbt-tag-tal-car",
+      "name": "Southern Star: Tagbilaran – Talibon via Carmen",
+      "from": "Tagbilaran",
+      "to": "Talibon",
+      "mode": "provincial_bus",
+      "operator": "Southern Star Bus Transit",
+      "stops": [
+        "pl-r15323558",
+        "lm-n198527428",
+        "pl-w148186581",
+        "pl-w1121558256"
+      ],
+      "path": "roads",
+      "notes": [
+        "Passes the Chocolate Hills near Carmen. Byahi lists Carmen as the via town; the bus's exact road between Carmen and Talibon is not published. Departures listed from about 03:30 to 19:00 from Tagbilaran (unverified).",
+        "Reported fares: ₱245 regular / ₱200 discounted (Escape Manila, Sep 2026); ₱170 (Byahi). Unverified: listed by third-party sites (Byahi, Pamasahe, Escape Manila), which disagree with each other and cite no official fare matrix. The estimate shown uses the LTFRB ordinary-bus rate; Southern Star mostly runs air-con buses, which charge more."
+      ],
+      "sources": [
+        "https://byahi.ph/bohol/terminals/2",
+        "https://pamasahe.com/routes/tagbilaran-talibon-southern-star-bus-transit-schedule-fares",
+        "https://www.escapemanila.com/new-bus-fare-visayas/"
+      ],
+      "verified": "route and via town from Byahi's Dao terminal list (checked 9 Oct 2026); Bilar added as the town on the only road from Tagbilaran to Carmen; stops located from OSM",
+      "lastVerified": "2026-10-09"
+    },
+    {
+      "id": "man-bohol-ssbt-tag-uba-bc",
+      "name": "Southern Star: Tagbilaran – Ubay via Balilihan and Carmen",
+      "from": "Tagbilaran",
+      "to": "Ubay",
+      "mode": "provincial_bus",
+      "operator": "Southern Star Bus Transit",
+      "stops": [
+        "pl-r15323558",
+        "lm-n198495623",
+        "pl-w148186581",
+        "pl-w1299983909"
+      ],
+      "path": "roads",
+      "notes": [
+        "Ubay has ferries to Leyte (Hilongos, Bato). Departures listed from about 06:00 to 18:10 from Tagbilaran (unverified).",
+        "Reported fares: ₱212 regular (Escape Manila, Sep 2026); ₱170 (Byahi). Unverified: listed by third-party sites (Byahi, Pamasahe, Escape Manila), which disagree with each other and cite no official fare matrix. The estimate shown uses the LTFRB ordinary-bus rate; Southern Star mostly runs air-con buses, which charge more."
+      ],
+      "sources": [
+        "https://byahi.ph/bohol/terminals/2",
+        "https://pamasahe.com/routes/tagbilaran-ubay-via-balilihan-carmen-southern-star-bus-transit-schedule-fares",
+        "https://www.escapemanila.com/new-bus-fare-visayas/"
+      ],
+      "verified": "route and via towns from Byahi's Dao terminal list (checked 9 Oct 2026) and Pamasahe; stops located from OSM",
+      "lastVerified": "2026-10-09"
+    },
+    {
+      "id": "man-bohol-ssbt-tag-and",
+      "name": "Southern Star: Tagbilaran – Anda via Jagna",
+      "from": "Tagbilaran",
+      "to": "Anda",
+      "mode": "provincial_bus",
+      "operator": "Southern Star Bus Transit",
+      "stops": [
+        "pl-r15323558",
+        "lm-n251106813",
+        "lm-n198502212",
+        "lm-n198513478",
+        "lm-n198506294",
+        "lm-n198497515",
+        "lm-n4624742217",
+        "lm-n3643982401",
+        "lm-n198501394",
+        "lm-n198523884",
+        "lm-n3643982402",
+        "pl-n13518302312"
+      ],
+      "path": "roads",
+      "notes": [
+        "Follows the south coast. Jagna has ferries to Mindanao. Published travel time about 2 h 20 min; departures listed from 04:45 to 19:15 from Tagbilaran (unverified; Byahi marks the schedule as needing a recheck).",
+        "Reported fares: ₱215 regular / ₱175 discounted (Escape Manila, Sep 2026); ₱170 (Byahi, Pamasahe). Unverified: listed by third-party sites (Byahi, Pamasahe, Escape Manila), which disagree with each other and cite no official fare matrix. The estimate shown uses the LTFRB ordinary-bus rate; Southern Star mostly runs air-con buses, which charge more."
+      ],
+      "sources": [
+        "https://byahi.ph/bohol/routes/SSBT-TAG-AND",
+        "https://pamasahe.com/routes/tagbilaran-anda-southern-star-bus-transit-schedule-fares",
+        "https://www.escapemanila.com/new-bus-fare-visayas/"
+      ],
+      "verified": "stop order from Byahi's route page; stops located from OSM",
+      "lastVerified": "2026-10-09"
+    },
+    {
+      "id": "man-bohol-tag-car",
+      "name": "Tagbilaran – Carmen via Bilar",
+      "from": "Tagbilaran",
+      "to": "Carmen",
+      "mode": "provincial_bus",
+      "operator": null,
+      "stops": [
+        "pl-r15323558",
+        "lm-n198527428",
+        "pl-w148186581"
+      ],
+      "path": "roads",
+      "notes": [
+        "For the Chocolate Hills. Sources disagree on the operator: Byahi lists Bohol Island Transport Cooperative, ProjectLIGTAS lists Vallacar Transit. Departures listed from 05:30 or 06:00; ProjectLIGTAS gives about 90 minutes (unverified).",
+        "Reported fares: ₱64–₱80 (Byahi), ₱60 regular (ProjectLIGTAS), ₱50–₱120 in travel guides. Unverified: listed by third-party sites (Byahi, ProjectLIGTAS), which disagree with each other and cite no official fare matrix."
+      ],
+      "sources": [
+        "https://byahi.ph/bohol/terminals/2",
+        "https://projectligtas.com/bus/route/tagbilaran-carmen",
+        "https://chocolatehillsbohol.com/"
+      ],
+      "verified": "route from Byahi (checked 23 Jul 2026) and ProjectLIGTAS; stops located from OSM",
+      "lastVerified": "2026-07-23"
+    },
+    {
+      "id": "man-bohol-ssbt-tag-pga",
+      "name": "Southern Star: Tagbilaran – Panglao Airport",
+      "from": "Tagbilaran",
+      "to": "Panglao Airport",
+      "mode": "provincial_bus",
+      "operator": "Southern Star Bus Transit",
+      "stops": [
+        "pl-r15323558",
+        "lm-n1447659517",
+        "lm-r13149256"
+      ],
+      "path": "roads",
+      "notes": [
+        "Departures listed from 06:00 to 18:00 each way (unverified).",
+        "Reported fares: ₱150 (Byahi, Pamasahe). Unverified: listed by third-party sites (Byahi, Pamasahe, Escape Manila), which disagree with each other and cite no official fare matrix. The estimate shown uses the LTFRB ordinary-bus rate; Southern Star mostly runs air-con buses, which charge more."
+      ],
+      "sources": [
+        "https://byahi.ph/bohol/terminals/2",
+        "https://pamasahe.com/routes/panglao-airport-tagbilaran-southern-star-bus-transit-schedule-fares"
+      ],
+      "verified": "route from Byahi's Dao terminal list and Pamasahe; Dauis added as the town on the road to Panglao; stops located from OSM",
+      "lastVerified": "2026-10-09"
+    },
+    {
+      "id": "man-bohol-tag-pan",
+      "name": "Tagbilaran – Panglao via Dauis",
+      "from": "Tagbilaran",
+      "to": "Panglao",
+      "mode": "jeep_traditional",
+      "modeSource": "inferred",
+      "operator": null,
+      "stops": [
+        "pl-n4144580238",
+        "lm-n1447659517",
+        "lm-n198507125"
+      ],
+      "path": "roads",
+      "notes": [
+        "Starts at the Tagbilaran – Panglao terminal mapped in OSM in the city centre; Byahi lists the Dao terminal as the start instead. Travel guides describe jeepneys on this route; Byahi lists it as a bus run by Bohol Island Transport Cooperative, so the vehicle type is unverified.",
+        "Departures listed from 05:30 to 14:00 (Byahi, unverified). Reported fares: ₱20–₱25 (Byahi), ₱20–₱35 in older travel guides. Unverified: listed by third-party sites (Byahi, travel guides), which disagree with each other and cite no official fare matrix."
+      ],
+      "sources": [
+        "https://byahi.ph/bohol/routes/TAG-PAN",
+        "https://www.openstreetmap.org/node/4144580238",
+        "https://en.wikivoyage.org/wiki/Tagbilaran",
+        "https://panglao.ph/plan/tagbilaran-to-panglao/"
+      ],
+      "verified": "route from Byahi (survey, checked 23 Jul 2026), Wikivoyage and the OSM terminal; stops located from OSM",
+      "lastVerified": "2026-07-23"
+    }
+  ]
 }

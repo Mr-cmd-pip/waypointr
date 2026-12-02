@@ -63,6 +63,7 @@ import { haversine } from '../geo.js';
 import { MinHeap } from './heap.js';
 import { WAIT_MIN, TRAFFIC, PROFILES, LOCAL } from './config.js';
 import { localMin } from './graph.js';
+import { islandOf } from '../regions.js';
 import { legFare } from './fares.js';
 import { nextDeparture, parseClock } from './schedule.js';
 
@@ -71,8 +72,8 @@ import { nextDeparture, parseClock } from './schedule.js';
  * Within walking radii the leg is a walk, except to a port further than
  * LOCAL.walkMaxM, which is a local-transport ride (nobody walks 5 km from a
  * pier). Beyond the walking radii, the nearest stops up to LOCAL.maxM are
- * reached by local transport; if the nearest is a port across the water the
- * point is on another island, so only ports on that side are offered.
+ * reached by local transport, on the point's own island only (regions.js;
+ * points off covered islands match only stops off them too).
  * @param {Graph} g
  * @param {LngLat} coord
  * @returns {{stop:number, dist:number, local:boolean}[]}
@@ -80,16 +81,19 @@ import { nextDeparture, parseClock } from './schedule.js';
 export function accessStops(g, coord) {
   const { accessRadii, walkDetour } = g.opts;
   const served = (/** @type {{value:number}} */ h) => g.stops[h.value].routeIds.length > 0;
+  /** @type {{value:number, distance:number}[]} */
+  let hits = [];
   for (const r of accessRadii) {
-    const hits = g.grid.within(coord, r).filter(served);
-    if (hits.length)
+    hits = g.grid.within(coord, r).filter(served);
+    // keep widening until a land stop is in reach: ports alone are only useful by ferry
+    if (hits.some((h) => !g.port[h.value]) || (hits.length && r === accessRadii.at(-1)))
       return hits.slice(0, 60).map((h) => {
         const local = g.port[h.value] > 0 && h.distance > LOCAL.walkMaxM;
         return { stop: h.value, dist: h.distance * (local ? LOCAL.detour : walkDetour), local };
       });
   }
-  let hits = g.grid.within(coord, LOCAL.maxM).filter(served);
-  if (hits.length && g.port[hits[0].value] === 2) hits = hits.filter((h) => g.port[h.value] === 2);
+  const isl = islandOf(coord);
+  hits = g.grid.within(coord, LOCAL.maxM).filter((h) => served(h) && g.island[h.value] === isl);
   return hits.slice(0, LOCAL.accessCount).map((h) => ({ stop: h.value, dist: h.distance * LOCAL.detour, local: true }));
 }
 
@@ -132,6 +136,7 @@ const at = (base, min) => (base ? new Date(base.getTime() + min * 60000) : null)
  */
 function dijkstra(g, origins, targets, routePenalty, modes, prof) {
   const { walkSpeed } = g.opts;
+  const isFerry = isFerryEdge(g);
   const N = g.adj.length;
   const S = g.stops.length;
   const score = new Float64Array(N).fill(Infinity);
@@ -161,7 +166,8 @@ function dijkstra(g, origins, targets, routePenalty, modes, prof) {
     if (key >= best) break;
     if (u < S) {
       const t = targets.get(u);
-      if (t && hasRide(prevEdge, prev, u) && !(t.local && prevEdge[u]?.kind === 'local')) {
+      const toPort = prevEdge[u]?.kind === 'local' && g.port[u] > 0;
+      if (t && !toPort && hasRide(prevEdge, prev, u) && !(t.local && prevEdge[u]?.kind === 'local')) {
         const total = key + reach(t, walkSpeed, prof.walkWeight).c;
         if (total < best) { best = total; bestNode = u; }
       }
@@ -174,12 +180,16 @@ function dijkstra(g, origins, targets, routePenalty, modes, prof) {
         // no chained walks or local rides between stops
         const pk = prevEdge[u]?.kind;
         if (pk === 'walk' || pk === 'local' || (u < S && prev[u] < 0 && localStart[u])) continue;
+        // a port's local link is only for leaving a ferry, not a general taxi
+        if (e.kind === 'local' && g.port[u] > 0 && !(pk === 'alight' && isFerry(prevEdge[u]))) continue;
         dt = e.cost;
         c = e.kind === 'walk' ? dt * prof.walkWeight : dt;
       } else if (e.kind === 'board') {
         const p = g.patterns[e.pattern];
         const r = g.routes.get(p.routeId);
         if (modes && !modes.has(r.mode)) continue;
+        // …and arriving at a port by a local link is only for catching a ferry
+        if (prevEdge[u]?.kind === 'local' && g.port[u] > 0 && r.mode !== 'ferry') continue;
         const dep = prof.departAt ? nextDeparture(r.schedule, at(prof.departAt, elapsed[u]), WAIT_MIN[r.mode]) : null;
         const wait = dep ? dep.waitMin : WAIT_MIN[r.mode];
         info = { wait, departure: dep && dep.basis !== 'hours' ? dep.text : dep?.text || null };
@@ -214,6 +224,9 @@ function dijkstra(g, origins, targets, routePenalty, modes, prof) {
   while (prev[first] >= 0) first = prev[first];
   return { steps, firstStop: first, lastStop: bestNode, elapsed, boardInfo };
 }
+
+/** Whether an edge belongs to a ferry pattern. */
+const isFerryEdge = (g) => (/** @type {import('./graph.js').Edge|null} */ e) => !!e && e.pattern >= 0 && g.routes.get(g.patterns[e.pattern].routeId)?.mode === 'ferry';
 
 function hasRide(prevEdge, prev, u) {
   for (let v = u; prev[v] >= 0; v = prev[v]) if (prevEdge[v].kind === 'ride') return true;
@@ -415,6 +428,9 @@ export function planTrip(g, from, to, o = {}) {
  */
 export function pruneDetours(list) {
   if (!list.length) return;
+  // never leave an island and come back to it (Tubigon → Cebu → Tagbilaran)
+  for (let i = list.length - 1; i >= 0; i--) if (revisitsIsland(list[i])) list.splice(i, 1);
+  if (!list.length) return;
   const best = Math.min(...list.map((o) => o.totalMin));
   const limit = Math.max(best * 2, best + 90);
   // also drop options another option beats on time, transfers and walking at
@@ -422,6 +438,19 @@ export function pruneDetours(list) {
   const beats = (a, b) => a.totalMin <= b.totalMin - 30 && a.transfers < b.transfers && a.walkM <= b.walkM;
   const keep = list.filter((o) => o.totalMin <= limit && !list.some((p) => p !== o && beats(p, o)));
   list.splice(0, list.length, ...keep);
+}
+
+/**
+ * Whether a trip returns to an island it already left.
+ * @param {TripOption} o
+ */
+export function revisitsIsland(o) {
+  const seq = [];
+  for (const l of o.legs || []) for (const e of [l.from, l.to]) {
+    const isl = islandOf(e.coord);
+    if (isl && seq.at(-1) !== isl) seq.push(isl);
+  }
+  return new Set(seq).size < seq.length;
 }
 
 /**

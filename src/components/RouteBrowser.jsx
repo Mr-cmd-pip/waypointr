@@ -17,7 +17,7 @@ export function RouteRow({ group, fav, onToggleFav }) {
         <span className="min-w-0">
           <span className="block truncate font-medium">{title}</span>
           <span className="block truncate text-sm text-[var(--fg-muted)]">
-            {r.operator || MODE_META[r.mode].label}
+            {r.operator || MODE_META[r.mode].label}{group.area ? `, ${group.area}` : ''}
           </span>
         </span>
       </a>

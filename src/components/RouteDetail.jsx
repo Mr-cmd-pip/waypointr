@@ -2,7 +2,7 @@ import { useState } from 'react';
 import PropTypes from 'prop-types';
 import { MODE_META, chipStyle } from '../lib/modes.js';
 import { href } from '../lib/router.js';
-import { correctionUrl } from '../lib/corrections.js';
+import { correctionUrl, hasCorrectionsTracker } from '../lib/corrections.js';
 import { orderedStops } from '../lib/routeView.js';
 import { peso, pesoRateFmt, formatDate } from '../lib/format.js';
 import { Icon, ModeIcon } from './icons.jsx';
@@ -40,8 +40,8 @@ export function FareText({ fare, discounts }) {
 FareText.propTypes = { fare: PropTypes.object, discounts: PropTypes.object };
 
 /** @param {import('../data/schema.js').Schedule|null} schedule */
-export function ScheduleText({ schedule }) {
-  if (!schedule) return <Unverified>No schedule in OSM</Unverified>;
+export function ScheduleText({ schedule, manual = false }) {
+  if (!schedule) return <Unverified>{manual ? 'Not verified; see data notes' : 'No schedule in OSM'}</Unverified>;
   return (
     <span className="space-y-0.5">
       {schedule.openingHours && <span className="block">Hours/departures: {schedule.openingHours}</span>}
@@ -50,7 +50,7 @@ export function ScheduleText({ schedule }) {
     </span>
   );
 }
-ScheduleText.propTypes = { schedule: PropTypes.object };
+ScheduleText.propTypes = { schedule: PropTypes.object, manual: PropTypes.bool };
 
 const STOPS_PREVIEW = 24;
 
@@ -124,16 +124,21 @@ export default function RouteDetail({ data, group, variants, variant, onFocus, f
         </p>
       )}
       {variant.status === 'same-relation' && (
-        <p className="mt-2 text-sm text-[var(--fg-muted)]">Both directions share one OSM relation, so the stop order is approximate.</p>
+        <p className="mt-2 text-sm text-[var(--fg-muted)]">
+          {r.source.type === 'manual'
+            ? 'The return trip is assumed to follow the same way in reverse.'
+            : 'Both directions share one OSM relation, so the stop order is approximate.'}
+        </p>
       )}
 
       <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-[15px]">
+        {group.area && <><dt className="text-[var(--fg-muted)]">Area</dt><dd>{group.area}</dd></>}
         <dt className="text-[var(--fg-muted)]">Operator</dt>
         <dd>{r.operator || <Unverified />}</dd>
         <dt className="text-[var(--fg-muted)]">Fare</dt>
         <dd><FareText fare={r.fare} discounts={data.meta.discounts} /></dd>
         <dt className="text-[var(--fg-muted)]">Schedule</dt>
-        <dd><ScheduleText schedule={r.schedule} /></dd>
+        <dd><ScheduleText schedule={r.schedule} manual={r.source.type === 'manual'} /></dd>
         <dt className="text-[var(--fg-muted)]">Length</dt>
         <dd>{r.lengthKm ? `${r.lengthKm} km` : <Unverified />}</dd>
       </dl>
@@ -172,13 +177,27 @@ export default function RouteDetail({ data, group, variants, variant, onFocus, f
       )}
 
       <Section title="Source">
-        <p className="text-sm text-[var(--fg-muted)]">
-          <ExternalLink href={r.source.url}>OpenStreetMap relation {r.source.osmId}</ExternalLink>
-          {r.lastVerified ? <>, last verified or edited <time dateTime={r.lastVerified}>{formatDate(r.lastVerified)}</time></> : ', verification date unknown'}
-        </p>
-        <p className="mt-2 text-sm">
-          <ExternalLink href={correctionUrl({ id: r.id, title: r.name, osmUrl: r.source.url, coord: mid })}>Report a correction</ExternalLink>
-        </p>
+        {r.source.type === 'manual' ? (
+          <>
+            <p className="text-sm text-[var(--fg-muted)]">
+              OpenStreetMap doesn’t map this route, so it was added by hand from these sources{r.lastVerified ? <>, last checked <time dateTime={r.lastVerified}>{formatDate(r.lastVerified)}</time></> : ''}. Stop locations come from OpenStreetMap.
+            </p>
+            <ul className="mt-1.5 space-y-1 text-sm">
+              {(r.source.urls || [r.source.url]).map((u) => <li key={u}><ExternalLink href={u}>{new URL(u).hostname.replace(/^www\./, '')}</ExternalLink></li>)}
+            </ul>
+            {r.source.note && <p className="mt-1.5 text-xs text-[var(--fg-muted)]">Based on {r.source.note}.</p>}
+          </>
+        ) : (
+          <p className="text-sm text-[var(--fg-muted)]">
+            <ExternalLink href={r.source.url}>OpenStreetMap relation {r.source.osmId}</ExternalLink>
+            {r.lastVerified ? <>, last verified or edited <time dateTime={r.lastVerified}>{formatDate(r.lastVerified)}</time></> : ', verification date unknown'}
+          </p>
+        )}
+        {(r.source.type !== 'manual' || hasCorrectionsTracker) && (
+          <p className="mt-2 text-sm">
+            <ExternalLink href={correctionUrl({ id: r.id, title: r.name, osmUrl: r.source.type === 'manual' ? null : r.source.url, coord: mid })}>Report a correction</ExternalLink>
+          </p>
+        )}
       </Section>
     </article>
   );

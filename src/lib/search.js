@@ -28,6 +28,7 @@ export function score(q, text) {
  * @property {import('../data/schema.js').Route[]} routes
  * @property {import('../data/schema.js').Route} primary
  * @property {string} searchText
+ * @property {string|null} area  "Bohol", "Cebu and Bohol"; null for Cebu-only routes
  */
 
 /**

@@ -7,6 +7,8 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { buildGraph, planTrip } from './index.js';
+import { regionOf, islandOf } from '../regions.js';
+import { haversine } from '../geo.js';
 
 const dir = path.resolve(__dirname, '../../../public/data');
 const has = existsSync(path.join(dir, 'routes.json'));
@@ -75,6 +77,55 @@ describe.skipIf(!has)('real dataset', () => {
     const [o] = opts;
     expect(o.legs.some((l) => l.type === 'local')).toBe(true);
     expect(o.legs.some((l) => l.type === 'ride' && byId.get(l.routeId).mode === 'ferry')).toBe(true);
+  });
+
+  describe('Bohol', () => {
+    const stopById = new Map(stops.map((s) => [s.id, s]));
+    const added = routes.filter((r) => r.source.type === 'manual');
+    const kinds = (o) => o.legs.map((l) => (l.type === 'ride' ? byId.get(l.routeId).mode : l.type));
+
+    it('has hand-added routes, each citing sources', () => {
+      expect(added.length).toBeGreaterThanOrEqual(8);
+      for (const r of added) expect(r.source.urls?.length).toBeGreaterThan(0);
+    });
+
+    it('puts every stop of a Bohol land route on Bohol', () => {
+      for (const r of added.filter((x) => x.mode !== 'ferry'))
+        for (const s of r.stops) expect([r.id, islandOf(stopById.get(s.stopId).coord)]).toEqual([r.id, 'bohol']);
+    });
+
+    it('has no duplicate listed stops (different ids within 50 m)', () => {
+      const listed = [...new Set(added.flatMap((r) => r.stops.filter((s) => s.role === 'stop').map((s) => s.stopId)))].map((id) => stopById.get(id));
+      for (let i = 0; i < listed.length; i++)
+        for (let j = i + 1; j < listed.length; j++)
+          expect([listed[i].name, listed[j].name, haversine(listed[i].coord, listed[j].coord) >= 50]).toEqual([listed[i].name, listed[j].name, true]);
+    });
+
+    it('plans within Bohol (Panglao → Tagbilaran)', () => {
+      const opts = planTrip(g, { coord: [123.7453, 9.5792] }, { coord: [123.8563, 9.6399] });
+      expect(opts[0].legs.some((l) => l.type === 'ride' && byId.get(l.routeId).source.type === 'manual')).toBe(true);
+    });
+
+    it('plans Bohol → Cebu with the land legs and the crossing (Tagbilaran → Colon)', () => {
+      const [o] = planTrip(g, { coord: [123.8563, 9.6399] }, { coord: [123.9005, 10.2955] });
+      const k = kinds(o);
+      expect(k).toContain('ferry');
+      expect(k.indexOf('ferry')).toBeGreaterThan(0); // something gets you to the port…
+      expect(k.slice(k.indexOf('ferry') + 1).some((m) => m.startsWith('jeep'))).toBe(true); // …and a jeepney on from Cebu's pier
+      expect(regionOf(o.legs.at(-1).to.coord)).toBe('cebu');
+    });
+
+    it('plans a trip with a transfer (Panglao → Talibon)', () => {
+      const opts = planTrip(g, { coord: [123.7453, 9.5792] }, { coord: [124.3268, 10.1508] });
+      expect(opts.length).toBeGreaterThan(0);
+      expect(opts[0].transfers).toBeGreaterThanOrEqual(1);
+    });
+
+    it('never sails away and back (Tubigon port → Tagbilaran)', () => {
+      const opts = planTrip(g, { coord: [123.9567, 9.9574] }, { coord: [123.8563, 9.6399] });
+      expect(opts.length).toBeGreaterThan(0);
+      for (const o of opts) expect(kinds(o)).not.toContain('ferry');
+    });
   });
 
   it('drops roundabout crossings (Mandaue → Getafe)', () => {

@@ -2,7 +2,7 @@
 
 **Every route to and from Cebu.**
 
-WayPointr is a map-first explorer for public transport in and around Cebu. It covers jeepneys, modern jeepneys, city buses (MyBus, CEBRT), provincial buses (Ceres/Vallacar, Chan Transit), bus terminals, piers, and inter-island ferries. It runs entirely in the browser on static JSON built from OpenStreetMap, so it needs no backend or API keys and works offline once loaded.
+WayPointr is a map-first explorer for public transport in and around Cebu, now with Bohol. It covers jeepneys, modern jeepneys, city buses (MyBus, CEBRT), provincial buses (Ceres/Vallacar, Chan Transit), bus terminals, piers, and inter-island ferries. It runs entirely in the browser on static JSON built from OpenStreetMap, so it needs no backend or API keys and works offline once loaded.
 
 - **Map**: routes are coloured by mode and also labelled with an icon, a code and text, with a legend. Ferries draw as dashed lines. Terminals and ports are keyboard-focusable markers. Where several lines share a street, hovering lists their codes, and tapping opens a chooser.
 - **Route browser**: search by code (`13C`), place or destination, and filter by mode. Each route shows an outbound/inbound toggle, its stops, fare, operator, schedule, data notes and source, plus a *Report a correction* link.
@@ -36,7 +36,7 @@ You need Node 20 or later. `npm run icons` regenerates the favicon and PWA icons
 **Build-time settings**
 
 - `VITE_CORRECTIONS_URL`: points *Report a correction* at your issue tracker. The repo includes `.github/ISSUE_TEMPLATE/correction.yml`, so use `https://github.com/you/waypointr/issues/new?template=correction.yml&title={title}&record={record}`. Without it, the link opens a new OpenStreetMap note at the route or place, so fixes go back to the source data.
-- `VITE_GEOCODER_URL`: address search endpoint, default public [Nominatim](https://nominatim.org). Set it to `off` to disable. Searches are only sent when the user picks "Search addresses" (never while typing), at most one request per second, limited to Cebu, as Nominatim's usage policy requires. The query text goes to that server.
+- `VITE_GEOCODER_URL`: address search endpoint, default public [Nominatim](https://nominatim.org). Set it to `off` to disable. Searches are only sent when the user picks "Search addresses" (never while typing), at most one request per second, limited to Cebu and Bohol, as Nominatim's usage policy requires. The query text goes to that server.
 
 **Automation** (`.github/workflows/`)
 
@@ -75,13 +75,18 @@ src/
 
 All transit data comes from **[OpenStreetMap](https://www.openstreetmap.org/copyright)** via the Overpass API and is licensed **ODbL 1.0, © OpenStreetMap contributors**. Credit appears in the app footer and the map attribution. The basemap is [OpenFreeMap](https://openfreemap.org) (OpenMapTiles schema, also built from OSM).
 
-The pipeline fetches, for a bounding box around Cebu province:
+The pipeline fetches, for a bounding box around Cebu and Bohol:
 
 | Query | What |
 |---|---|
 | `routes` | `type=route` relations with `route=bus|minibus|share_taxi|jeepney|ferry|trolleybus`, their geometry and member nodes, and their `route_master` relations |
 | `places` | `amenity=bus_station`, `amenity=ferry_terminal`, `public_transport=station`, named piers, ports and harbours |
 | `landmarks` | named places, malls, campuses, hospitals and airports (used only for search and to name pick-up points) |
+| `roads` | trunk to tertiary roads in Bohol, used only to draw hand-added routes along real roads |
+
+Which records are kept is decided by `src/lib/regions.js`: hand-drawn polygons for Cebu (with Mactan, Bantayan and Camotes) and Bohol (with Panglao). A route is kept if it touches either. Each polygon is also an *island*, so the planner never joins a port to land stops across water.
+
+The fetch rejects an Overpass mirror whose data is more than 3 days older than the newest seen, since a lagging mirror silently drops recently mapped routes.
 
 ### Schema
 
@@ -135,17 +140,23 @@ The script falls back across public Overpass mirrors with exponential backoff. T
     "lastVerified": "2026-11-01" } } }
 ```
 
+- `addedRoutes`: lines OpenStreetMap doesn't map yet (currently 8 in Bohol). Each lists its stops as ids of OSM places or landmarks already in the dataset, so coordinates always come from OSM, plus `sources`, a `verified` statement and `lastVerified`. With `path: "roads"` the line follows the shortest OSM road path between stops, and pick-up points are placed along it. Ferries use `path: "none"` and draw as an approximate straight connection. Times and fares reported only by unofficial listings go in `notes`, marked unverified. They are never copied from Google Maps.
+
 When fares change, edit the rules and run `npm run data:build`.
 
 The better long-term fix is to correct OpenStreetMap itself. Then everyone benefits, and the next `data:fetch` picks it up.
 
-### Current dataset (OSM snapshot 2026-11-28)
+### Current dataset (OSM snapshot 2026-12-02)
 
 | | |
 |---|---|
-| Route relations | 139 (88 lines): 100 jeepney, 6 city bus, 10 provincial bus, 23 ferry |
-| Stops | 2,227 (1,594 of them derived pick-up points) |
-| Terminals, piers, ports | 123 (incl. Cebu North Bus Terminal, Cebu South Bus Terminal, Cebu Piers 1–8) |
+| Routes | 154: 101 jeepney, 6 city bus, 18 provincial bus, 29 ferry (8 of them added by hand for Bohol) |
+| Stops | 2,727 (2,059 of them derived pick-up points) |
+| Terminals, piers, ports | 186 (incl. Cebu North and South Bus Terminals, Cebu Piers 1–8, Tagbilaran Integrated Bus Terminal, Tagbilaran and Tubigon ports) |
+
+### Bohol
+
+Bohol's buses aren't in OpenStreetMap, so the most-used lines were added by hand in `data/overrides.json` (`addedRoutes`): Southern Star from Tagbilaran (Dao) to Tubigon, Talibon, Ubay, Anda and Panglao airport, a Tagbilaran–Carmen bus, the Tagbilaran–Panglao jeepney and the OceanJet Cebu–Tagbilaran fast craft. OSM itself maps the Tubigon, Getafe and other ferries. Bus fares use the LTFRB Region VII matrix; reported fares, times and frequencies from listing sites are kept in each route's notes and marked unverified. Missing: other bus operators' lines (BITC via Calape, Rimon Transport, Ubay via Jagna), town jeepneys and multicabs, Lite Ferries' RoRo, and any official schedule.
 
 ### Known data gaps
 
@@ -161,7 +172,7 @@ The better long-term fix is to correct OpenStreetMap itself. Then everyone benef
 - **Return directions.** 16 one-way relations have no mapped return trip.
 - **Operators.** 41 relations have no operator tagged.
 - **Inferred mode.** 23 relations have their vehicle type inferred from the route code.
-- **Coverage.** Many provincial bus lines (for example to Moalboal, Oslob and Bantayan via Hagnaya) and many ferry lines (Camotes direct, Bohol fast craft, Bantayan) are missing or only partly mapped.
+- **Coverage.** Many provincial bus lines (for example to Moalboal, Oslob and Bantayan via Hagnaya) and many ferry lines (Camotes direct, Bantayan) are missing or only partly mapped.
 - **Estimates.** Trip times come from distance, typical speeds and assumed weekday rush-hour multipliers (`TRAFFIC` in `src/lib/routing/config.js`), not measured traffic. Waits use OSM schedules where mapped; elsewhere they are typical waits.
 
 ## Trip planner

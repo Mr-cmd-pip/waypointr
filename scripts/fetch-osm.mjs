@@ -34,15 +34,25 @@ const ENDPOINTS = [
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ].filter(Boolean);
 
+/** Reject Overpass answers whose OSM data is older than this many days. */
+const MAX_LAG_DAYS = 3;
+
 const USER_AGENT = 'WayPointr-data-pipeline/0.1 (+https://www.openstreetmap.org/copyright)';
 
 /**
- * Bounding box around Cebu province (south,west,north,east), incl. Mactan,
- * Bantayan and Camotes. Area filters (`area["ISO3166-2"="PH-CEB"]`) were
- * unreliable on public mirrors, so we query a bbox and post-filter with the
- * Cebu geofence in scripts/lib/cebu-geofence.js.
+ * Bounding box around the covered regions (south,west,north,east): Cebu
+ * province incl. Mactan, Bantayan and Camotes, and Bohol incl. Panglao. Area
+ * filters (`area["ISO3166-2"="PH-CEB"]`) were unreliable on public mirrors, so
+ * we query a bbox and post-filter with the areas in src/lib/regions.js.
  */
-const BBOX = '9.35,123.2,11.4,124.5';
+const BBOX = '9.35,123.2,11.4,124.65';
+
+/**
+ * Bohol's main roads, used to draw the routes added by hand in
+ * data/overrides.json (`addedRoutes`): OSM maps almost no Bohol transit
+ * relations, so their lines follow the shortest road path between stops.
+ */
+const BOHOL_BBOX = '9.5,123.7,10.25,124.65';
 
 /**
  * Overpass queries. Route relations are selected if any member lies in Cebu,
@@ -80,6 +90,10 @@ out tags center meta;`,
   nwr["aeroway"="aerodrome"]["name"](${BBOX});
 );
 out tags center;`,
+
+  roads: `[out:json][timeout:180];
+way["highway"~"^(trunk|primary|secondary|tertiary)$"](${BOHOL_BBOX});
+out geom;`,
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -107,6 +121,10 @@ async function overpass(name, query) {
         if (!res.ok || !text.trimStart().startsWith('{')) throw new Error(`HTTP ${res.status}: ${text.slice(0, 80).replace(/\s+/g, ' ')}`);
         const json = JSON.parse(text);
         if (json.remark && /error|timed out/i.test(json.remark)) throw new Error(json.remark);
+        // some mirrors lag OSM by months; a stale answer would silently drop recent edits
+        const base = Date.parse(json.osm3s?.timestamp_osm_base || '');
+        if (!Number.isNaN(base) && Date.now() - base > MAX_LAG_DAYS * 864e5)
+          throw new Error(`stale mirror: data as of ${json.osm3s.timestamp_osm_base}`);
         console.log(`ok (${json.elements.length} elements)`);
         return { json, endpoint };
       } catch (err) {

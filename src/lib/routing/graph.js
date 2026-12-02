@@ -28,11 +28,13 @@
  * @property {Edge[][]} adj
  * @property {{pattern:number, pos:number}[]} rideNodes  index = node - stops.length
  * @property {import('../geo.js').GridIndex} grid
- * @property {Uint8Array} port  per stop: 0 not a ferry-only stop, 1 port on the mapped (Cebu) side, 2 port across the water
+ * @property {Uint8Array} port  per stop: 0 not a ferry-only stop, 1 port on a covered island, 2 port elsewhere
+ * @property {(string|null)[]} island  per stop, from regions.js
  * @property {typeof import('./config.js').DEFAULTS} opts
  */
 import { haversine, GridIndex } from '../geo.js';
 import { DEFAULTS, SPEED_KMH, LOCAL } from './config.js';
+import { islandOf } from '../regions.js';
 
 /**
  * Parse an OSM `duration` tag ("hh:mm", "h:mm:ss", "mm") into minutes.
@@ -128,55 +130,45 @@ export function buildGraph(routes, stops, options = {}) {
     }
   }
 
-  const port = linkPorts(stops, routeById, adj, opts);
-  return { stops, stopIndex, routes: routeById, patterns, adj, rideNodes, grid, opts, port };
+  const island = stops.map((s) => islandOf(s.coord));
+  const port = linkPorts(stops, routeById, adj, opts, island);
+  return { stops, stopIndex, routes: routeById, patterns, adj, rideNodes, grid, opts, port, island };
 }
 
 /**
  * Connect ports that have no land stop within transfer distance to the mapped
  * network, so a plan can include the ride to and from the pier.
  *
- * Only the end of a crossing that lies on the mapped side gets links: a ferry
- * stop counts as mapped-side when its nearest land stop is closer than the
- * nearest land stop of some other stop on the same sailing. The far end
- * (Tubigon, Ormoc, Getafe…) is never linked to Cebu stops across the water.
- * Gaps up to LOCAL.walkMaxM become walks; longer ones become local-transport
- * edges.
+ * A port only links to land stops on its own island (regions.js), so no
+ * local-transport leg crosses water; ports on islands WayPointr doesn't cover
+ * (Leyte, Negros…) get no links. Gaps up to LOCAL.walkMaxM become walks;
+ * longer ones become local-transport edges.
  * @param {Stop[]} stops
  * @param {Map<string, Route>} routeById
  * @param {Edge[][]} adj
  * @param {typeof DEFAULTS} opts
+ * @param {(string|null)[]} island
  * @returns {Uint8Array}
  */
-function linkPorts(stops, routeById, adj, opts) {
+function linkPorts(stops, routeById, adj, opts, island) {
   const S = stops.length;
   const port = new Uint8Array(S);
   const isFerry = (/** @type {string} */ id) => routeById.get(id)?.mode === 'ferry';
   const land = [];
   for (let i = 0; i < S; i++) if (stops[i].routeIds.some((id) => routeById.has(id) && !isFerry(id))) land.push(i);
-  /** @type {Map<number, {j:number, d:number}[]>} */
-  const nearest = new Map();
-  const near = (i) => {
-    let n = nearest.get(i);
-    if (!n) {
-      n = land.map((j) => ({ j, d: haversine(stops[i].coord, stops[j].coord) })).sort((a, b) => a.d - b.d).slice(0, LOCAL.links);
-      nearest.set(i, n);
-    }
-    return n;
-  };
-  const gap = (i) => near(i)[0]?.d ?? Infinity;
-  const stopIndex = new Map(stops.map((s, i) => [s.id, i]));
 
   for (let i = 0; i < S; i++) {
     const ferries = stops[i].routeIds.filter(isFerry);
     if (!ferries.length || ferries.length !== stops[i].routeIds.length) continue;
-    const mappedSide = ferries.some((id) => {
-      const others = routeById.get(id).stops.map((s) => stopIndex.get(s.stopId)).filter((j) => j !== undefined && j !== i);
-      return others.some((j) => gap(i) < gap(j));
-    });
-    port[i] = mappedSide ? 1 : 2;
-    if (!mappedSide || gap(i) <= opts.transferRadius) continue;
-    for (const { j, d } of near(i)) {
+    port[i] = island[i] ? 1 : 2;
+    if (!island[i]) continue;
+    const near = land
+      .filter((j) => island[j] === island[i])
+      .map((j) => ({ j, d: haversine(stops[i].coord, stops[j].coord) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, LOCAL.links);
+    if (!near.length || near[0].d <= opts.transferRadius) continue;
+    for (const { j, d } of near) {
       if (d > LOCAL.maxM) break;
       if (d <= LOCAL.walkMaxM) {
         const w = d * opts.walkDetour;

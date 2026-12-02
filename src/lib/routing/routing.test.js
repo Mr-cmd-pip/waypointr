@@ -151,13 +151,13 @@ describe('cross-island trips', () => {
   const ferry = route('f', ['pa', 'pb'], { mode: 'ferry', direction: 'both', ptVersion: 1, from: 'Home', to: 'Faraway' });
   const g = buildGraph([land, ferry], isl);
 
-  it('links the mapped-side pier to land stops, never the far pier', () => {
+  it('links a pier to land stops on its own island only', () => {
     const local = (id) => g.adj[g.stopIndex.get(id)].filter((e) => e.kind === 'local').map((e) => g.stops[e.to].id);
+    expect(g.island[g.stopIndex.get('pa')]).toBe('cebu');
+    expect(g.island[g.stopIndex.get('pb')]).toBe('bohol');
     expect(local('pa')).toContain('a5');
     expect(local('pa')).not.toContain('a1'); // only the pier's nearest land stops
-    expect(local('pb')).toEqual([]);
-    expect(g.port[g.stopIndex.get('pa')]).toBe(1);
-    expect(g.port[g.stopIndex.get('pb')]).toBe(2);
+    expect(local('pb')).toEqual([]); // no Bohol land stops here, and never Cebu's
   });
 
   it('includes the land ride, the ride to the pier, the crossing and the ride from the far pier', () => {

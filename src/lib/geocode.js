@@ -14,8 +14,8 @@ const ENV = import.meta.env?.VITE_GEOCODER_URL;
 export const GEOCODER_URL = ENV === 'off' ? '' : ENV || 'https://nominatim.openstreetmap.org/search';
 export const geocoderEnabled = () => !!GEOCODER_URL;
 
-/** Cebu province viewbox: left, top, right, bottom. */
-const VIEWBOX = '123.2,11.4,124.5,9.35';
+/** Cebu and Bohol viewbox: left, top, right, bottom. */
+const VIEWBOX = '123.2,11.4,124.65,9.35';
 const MIN_INTERVAL = 1100; // ms between requests
 let last = 0;
 const cache = new Map();

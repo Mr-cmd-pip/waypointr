@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { norm } from '../lib/search.js';
 import { buildGraph } from '../lib/routing/index.js';
+import { areaLabel, regionOf, REGION_NAMES } from '../lib/regions.js';
 
 /**
  * @typedef {import('../data/schema.js').Route} Route
@@ -33,6 +34,12 @@ const DIR_ORDER = { outbound: 0, both: 1, inbound: 2 };
  * Loads the static dataset once.
  * @returns {{data: TransitData|null, error: Error|null}}
  */
+/** Search detail with the province for places outside Cebu ("Bus terminal, Bohol"). */
+const inArea = (/** @type {string} */ detail, /** @type {[number, number]} */ c) => {
+  const r = regionOf(c);
+  return r && r !== 'cebu' ? `${detail}, ${REGION_NAMES[r]}` : detail;
+};
+
 export function useTransitData() {
   const [raw, setRaw] = useState(/** @type {any} */ (null));
   const [error, setError] = useState(/** @type {Error|null} */ (null));
@@ -61,7 +68,7 @@ export function useTransitData() {
     const groupById = new Map();
     for (const r of routes) {
       let g = groupById.get(r.groupId);
-      if (!g) groupById.set(r.groupId, (g = { id: r.groupId, routes: [], primary: r, searchText: '' }));
+      if (!g) groupById.set(r.groupId, (g = { id: r.groupId, routes: [], primary: r, searchText: '', area: null }));
       g.routes.push(r);
     }
     for (const g of groupById.values()) {
@@ -72,15 +79,17 @@ export function useTransitData() {
         const st = stopById.get(s.stopId);
         if (st?.name && !st.derived) stopNames.add(st.name);
       }
-      g.searchText = norm([g.primary.code, ...g.routes.flatMap((r) => [r.name, r.from, r.to]), g.primary.operator, ...stopNames].filter(Boolean).join(' '));
+      const ends = g.primary.stops.length ? [g.primary.stops[0], g.primary.stops.at(-1)].map((s) => stopById.get(s.stopId)?.coord).filter(Boolean) : [];
+      g.area = areaLabel(/** @type {[number, number][]} */ (ends));
+      g.searchText = norm([g.primary.code, ...g.routes.flatMap((r) => [r.name, r.from, r.to]), g.primary.operator, g.area, ...stopNames].filter(Boolean).join(' '));
     }
     const groups = [...groupById.values()].sort((a, b) => sortKey(a.primary).localeCompare(sortKey(b.primary), 'en', { numeric: true }));
 
     /** @type {LocationHit[]} */
     const locationIndex = [
-      ...raw.places.map((p) => ({ id: p.id, name: p.name, kind: p.kind, coord: p.coord, detail: kindLabel(p.kind) })),
-      ...raw.landmarks.map((l) => ({ id: l.id, name: l.name, kind: 'landmark', coord: l.coord, detail: l.category.replace(/_/g, ' ') })),
-      ...raw.stops.filter((s) => s.name && !s.derived).map((s) => ({ id: s.id, name: s.name, kind: 'stop', coord: s.coord, detail: 'Stop' })),
+      ...raw.places.map((p) => ({ id: p.id, name: p.name, kind: p.kind, coord: p.coord, detail: inArea(kindLabel(p.kind), p.coord) })),
+      ...raw.landmarks.map((l) => ({ id: l.id, name: l.name, kind: 'landmark', coord: l.coord, detail: inArea(l.category.replace(/_/g, ' '), l.coord) })),
+      ...raw.stops.filter((s) => s.name && !s.derived).map((s) => ({ id: s.id, name: s.name, kind: 'stop', coord: s.coord, detail: inArea('Stop', s.coord) })),
     ];
 
     return {

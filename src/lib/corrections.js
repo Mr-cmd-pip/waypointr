@@ -6,6 +6,9 @@
  */
 const TEMPLATE = import.meta.env?.VITE_CORRECTIONS_URL || '';
 
+/** Whether corrections go to an issue tracker (needed for records not in OSM). */
+export const hasCorrectionsTracker = !!TEMPLATE;
+
 /**
  * @param {{title:string, osmUrl?:string|null, coord?:[number, number]|null, id:string}} rec
  */

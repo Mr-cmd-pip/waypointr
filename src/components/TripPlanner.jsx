@@ -165,7 +165,7 @@ export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwa
           </p>
         ) : result.options.length === 0 ? (
           <p className="rounded-xl bg-[var(--bg-subtle)] p-4 text-sm">
-            No transit option found. OpenStreetMap may not have the routes serving this area yet. You can help by mapping them.
+            No transit option found. WayPointr covers Cebu and Bohol; outside them, or where no route is mapped yet, there is nothing to plan with. Try a nearby town, terminal or port.
           </p>
         ) : (
           <>

@@ -114,14 +114,14 @@ describe('buildDataset', () => {
     routes: { osm3s: { timestamp_osm_base: '2026-01-01T00:00:00Z' }, elements: [
       { type: 'relation', id: 10, timestamp: '2025-05-01T00:00:00Z', tags: { type: 'route', route: 'bus', bus: 'share_taxi', ref: '99X', name: 'Alpha-Beta', 'public_transport:version': '2' },
         members: [way(1, [[123.89, 10.29], [123.90, 10.30], [123.91, 10.31]])] },
-      { type: 'relation', id: 11, tags: { type: 'route', route: 'ferry', name: 'Bohol only' },
-        members: [way(2, [[123.96, 10.05], [124.0, 9.9]])] },
+      { type: 'relation', id: 11, tags: { type: 'route', route: 'ferry', name: 'Negros only' },
+        members: [way(2, [[123.0, 9.3], [123.1, 9.25]])] },
     ] },
     places: { elements: [] },
     landmarks: { elements: [{ type: 'node', id: 5, lat: 10.292, lon: 123.892, tags: { place: 'suburb', name: 'Alpha' } }] },
   };
   const d = buildDataset(raw);
-  it('drops routes that never touch Cebu', () => expect(d.routes.map((r) => r.id)).toEqual(['osm-r10']));
+  it('drops routes outside the covered regions', () => expect(d.routes.map((r) => r.id)).toEqual(['osm-r10']));
   it('derives labelled boarding points when no stops are mapped', () => {
     const r = d.routes[0];
     expect(r.stopsSource).toBe('derived');

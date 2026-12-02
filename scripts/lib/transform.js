@@ -18,7 +18,8 @@
  */
 import { haversine, simplify, sampleAlong, bboxOf, lineLength, projectOnLine, GridIndex } from '../../src/lib/geo.js';
 import { CEBU_CITY_CENTER, OSM_LICENSE } from '../../src/data/schema.js';
-import { inCebu } from './cebu-geofence.js';
+import { covered, regionOf } from '../../src/lib/regions.js';
+import { buildAddedRoutes } from './added-routes.js';
 
 const OSM = 'https://www.openstreetmap.org';
 const round5 = (n) => Math.round(n * 1e5) / 1e5;
@@ -280,15 +281,16 @@ function osmSource(el) {
 /* ------------------------------------------------------------------ */
 
 /**
- * A route belongs in the dataset if it serves Cebu: a stop in Cebu, or (when
- * no stops are mapped) a line end in Cebu. Land routes may also qualify by any
- * point on Cebu. Ferries that merely sail past are excluded.
+ * A route belongs in the dataset if it serves a covered region (Cebu, Bohol):
+ * a stop in one, or (when no stops are mapped) a line end in one. Land routes
+ * may also qualify by any point in one. Ferries that merely sail past are
+ * excluded.
  */
-function touchesCebu(tags, wayGeoms, rawStops) {
-  if (rawStops.some((s) => inCebu(s.coord))) return true;
-  if (tags.route !== 'ferry') return wayGeoms.some((w) => w.some(inCebu));
+function touchesCoverage(tags, wayGeoms, rawStops) {
+  if (rawStops.some((s) => covered(s.coord))) return true;
+  if (tags.route !== 'ferry') return wayGeoms.some((w) => w.some(covered));
   if (rawStops.length >= 2) return false;
-  return wayGeoms.some((w) => w.length && (inCebu(w[0]) || inCebu(w[w.length - 1])));
+  return wayGeoms.some((w) => w.length && (covered(w[0]) || covered(w[w.length - 1])));
 }
 
 /**
@@ -303,7 +305,7 @@ const DERIVED_STEP = { jeep_traditional: 400, jeep_modern: 400, city_bus: 500, p
 const SPARSE_SPACING = { jeep_traditional: 2000, jeep_modern: 2000, city_bus: 2500, provincial_bus: 15000, ferry: Infinity };
 
 /**
- * @param {{routes:any, places:any, landmarks:any}} raw  Overpass JSON responses.
+ * @param {{routes:any, places:any, landmarks:any, roads?:any}} raw  Overpass JSON responses.
  * @param {{overrides?: any, endpoint?: string}} [opts]
  */
 export function buildDataset(raw, opts = {}) {
@@ -324,7 +326,7 @@ export function buildDataset(raw, opts = {}) {
   for (const el of raw.landmarks?.elements || []) {
     const t = el.tags || {};
     const c = coordOf(el);
-    if (!c || !t.name || !inCebu(c)) continue;
+    if (!c || !t.name || !covered(c)) continue;
     const key = `${t.name.toLowerCase()}|${c[0].toFixed(2)}|${c[1].toFixed(2)}`;
     if (seenLm.has(key)) continue;
     seenLm.add(key);
@@ -344,7 +346,7 @@ export function buildDataset(raw, opts = {}) {
     const t = el.tags || {};
     const c = coordOf(el);
     const kind = placeKind(t);
-    if (!c || !kind || !t.name || !inCebu(c)) continue;
+    if (!c || !kind || !t.name || !covered(c)) continue;
     const lv = lastVerifiedOf(el);
     places.push({
       id: `pl-${typeLetter[el.type]}${el.id}`,
@@ -396,7 +398,7 @@ export function buildDataset(raw, opts = {}) {
       .filter((m) => m.type === 'way' && m.geometry && !STOP_ROLE.test(m.role))
       .map((m) => m.geometry.filter(Boolean).map((p) => [p.lon, p.lat]));
     const rawStops = extractStops(rel, nodes);
-    if (!touchesCebu(t, wayGeoms, rawStops)) continue;
+    if (!touchesCoverage(t, wayGeoms, rawStops)) continue;
 
     const segsFull = stitchWays(wayGeoms);
     const lengthKm = segsFull.reduce((s, l) => s + lineLength(l), 0) / 1000;
@@ -516,6 +518,15 @@ export function buildDataset(raw, opts = {}) {
       lastVerified: lv.date,
     });
     relMeta.set(id, { rel, master: masterOf.get(rel.id), stopCoords });
+  }
+
+  /* ---- routes added by hand (overrides.addedRoutes) ---- */
+  for (const { route, stopCoords } of buildAddedRoutes(opts.overrides?.addedRoutes, {
+    places, landmarks, roads: raw.roads, addStop, nearName, derivedStep: DERIVED_STEP,
+  })) {
+    if (routes.some((r) => r.id === route.id)) throw new Error(`Added route ${route.id} duplicates an existing id`);
+    routes.push(route);
+    relMeta.set(route.id, { rel: null, master: null, stopCoords });
   }
 
   assignGroupsAndDirections(routes, relMeta, stops);
@@ -654,8 +665,9 @@ export function applyFareRules(routes, rules, stopsById) {
       if (r.fare && !rule.supersedesOsmTags) continue;
       if (rule.excludeInterIsland) {
         const ends = [r.stops[0], r.stops.at(-1)].map((s) => stopsById.get(s.stopId)?.coord).filter(Boolean);
-        if (ends.some((c) => !inCebu(c))) {
-          r.notes.push(`${rule.label} not applied: this route leaves Cebu (inter-island fares include the ferry).`);
+        const regions = ends.map(regionOf);
+        if (regions.some((g) => g === null || g !== regions[0])) {
+          r.notes.push(`${rule.label} not applied: this route leaves ${regions[0] === 'bohol' ? 'Bohol' : 'Cebu'} (inter-island fares include the ferry).`);
           continue;
         }
       }

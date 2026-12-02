@@ -8,3 +8,4 @@ data/fetch.log
 data/raw/
 # Local knowledge graph from /graphify (rebuild with /graphify)
 graphify-out/
+.playwright-mcp/
