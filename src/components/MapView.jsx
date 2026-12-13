@@ -354,9 +354,18 @@ const shortName = (n) => (n.split(/[:(]/)[0].trim() || n).slice(0, 24);
 
 function updateMarkerVisibility(map, markers) {
   const z = map.getZoom();
-  for (const m of markers) {
+  const SIZE = 30; // marker size in px; a marker that would overlap a kept one is hidden so every target is fully clickable
+  const kept = [];
+  // featured places first, so they win a collision
+  const order = [...markers].sort((a, b) => (b.getElement().dataset.featured === 'true') - (a.getElement().dataset.featured === 'true'));
+  for (const m of order) {
     const el = m.getElement();
-    const show = el.dataset.featured === 'true' ? z >= 10 : z >= 12.5;
+    let show = el.dataset.featured === 'true' ? z >= 10 : z >= 12.5;
+    if (show) {
+      const pt = map.project(m.getLngLat());
+      show = !kept.some((k) => Math.abs(k.x - pt.x) < SIZE && Math.abs(k.y - pt.y) < SIZE);
+      if (show) kept.push(pt);
+    }
     el.style.visibility = show ? 'visible' : 'hidden';
     el.tabIndex = show ? 0 : -1;
   }
