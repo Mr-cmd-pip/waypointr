@@ -11,7 +11,7 @@ import { legPieces } from '../lib/routeView.js';
 const hasGap = (r, l, data) => legPieces(r, l, data.stopById).some((p) => p.kind === 'gap');
 
 const clock = (d) => (d ? d.toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit', hour12: false }) : '');
-const LABELS = { fastest: 'Fastest', 'fewest-transfers': 'Fewest transfers', 'least-walking': 'Least walking' };
+const LABELS = { fastest: 'Fastest', 'fewest-transfers': 'Fewest transfers', 'least-walking': 'Least walking', cheapest: 'Cheapest' };
 /** Local "YYYY-MM-DDTHH:MM" for <input type="datetime-local">. */
 const localIso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
@@ -106,7 +106,7 @@ Steps.propTypes = { option: PropTypes.object.isRequired, data: PropTypes.object.
  *  selected:number, onSelect:(i:number)=>void, favs:any, locateError:string|null,
  * }} props
  */
-export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwap, onModes, departAt, onDepart, picking, onPick, onLocate, result, selected, onSelect, favs, locateError }) {
+export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwap, onModes, departAt, onDepart, picking, onPick, onLocate, canPickOnMap = true, result, selected, onSelect, favs, locateError }) {
   const index = data?.locationIndex || [];
   const toggleMode = (m) => onModes(modes.includes(m) ? modes.filter((x) => x !== m) : [...modes, m]);
   const saveEndpoint = (p) => p && favs.togglePlace({ id: `pt-${p.coord.join(',')}`, name: p.name || 'Saved pin', coord: p.coord, kind: 'saved' });
@@ -116,15 +116,16 @@ export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwa
     <div>
       <h2 className="sr-only">Plan a trip</h2>
       <div className="relative space-y-2">
-        <LocationInput label="Starting point" letter="A" value={from} index={index} saved={favs.places} onChange={onFrom}
+        <LocationInput label="Starting point" letter="A" value={from} index={index} saved={favs.places} pickAvailable={canPickOnMap} onChange={onFrom}
           onPickOnMap={() => onPick(picking === 'from' ? null : 'from')} picking={picking === 'from'} onLocate={() => onLocate('from')} />
-        <LocationInput label="Destination" letter="B" value={to} index={index} saved={favs.places} onChange={onTo}
+        <button type="button" aria-label="Swap starting point and destination" onClick={onSwap}
+          className="absolute right-1 top-[2.05rem] z-[1] grid size-11 place-items-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] shadow-sm hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]">
+          <Icon.Swap size={17} />
+        </button>
+        <LocationInput label="Destination" letter="B" value={to} index={index} saved={favs.places} pickAvailable={canPickOnMap} nearbyCoord={from?.name === 'My location' ? from.coord : undefined} onChange={onTo}
           onPickOnMap={() => onPick(picking === 'to' ? null : 'to')} picking={picking === 'to'} onLocate={() => onLocate('to')} />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <button type="button" onClick={onSwap} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-[var(--fg-muted)] hover:bg-[var(--bg-muted)] hover:text-[var(--fg)]">
-          <Icon.Swap size={16} /> Swap
-        </button>
         {to && <button type="button" onClick={() => saveEndpoint(to)} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-[var(--fg-muted)] hover:bg-[var(--bg-muted)]">
           <Icon.Star size={16} filled={isSaved(to)} /> {isSaved(to) ? 'Destination saved' : 'Save destination'}
         </button>}
@@ -178,6 +179,7 @@ export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwa
                 return (
                   <li key={o.signature} className={`rounded-xl border p-3 ${on ? 'border-[var(--fg)]' : 'border-[var(--border)]'}`}>
                     <button type="button" onClick={() => onSelect(i)} aria-expanded={on} className="w-full text-left">
+                      {rides.length > 0 && <span className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">Mapped service · current operation unconfirmed</span>}
                       {o.labels?.length > 0 && (
                         <span className="mb-1.5 flex flex-wrap gap-1.5">
                           {o.labels.map((lb) => <span key={lb} className="rounded-full bg-[var(--fg)] px-2 py-0.5 text-xs font-semibold text-[var(--bg)]">{LABELS[lb]}</span>)}
@@ -230,6 +232,6 @@ TripPlanner.propTypes = {
   onFrom: PropTypes.func.isRequired, onTo: PropTypes.func.isRequired, onSwap: PropTypes.func.isRequired, onModes: PropTypes.func.isRequired,
   picking: PropTypes.oneOf(['from', 'to', null]), onPick: PropTypes.func.isRequired, onLocate: PropTypes.func.isRequired,
   result: PropTypes.object.isRequired, selected: PropTypes.number.isRequired, onSelect: PropTypes.func.isRequired,
-  favs: PropTypes.object.isRequired, locateError: PropTypes.string,
+  favs: PropTypes.object.isRequired, locateError: PropTypes.string, canPickOnMap: PropTypes.bool,
   departAt: PropTypes.string, onDepart: PropTypes.func.isRequired,
 };

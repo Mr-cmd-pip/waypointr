@@ -1,0 +1,32 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import lighthouse from 'lighthouse';
+import chromeLauncher from 'chrome-launcher';
+import { chromium } from '@playwright/test';
+
+const url = 'http://127.0.0.1:4174';
+const artifacts = 'artifacts/lighthouse';
+await mkdir(artifacts, { recursive: true });
+const server = spawn(process.execPath, ['./node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '4174', '--strictPort'], { stdio: 'ignore' });
+let chrome;
+try {
+  let ready = false;
+  for (let i = 0; i < 40; i++) {
+    try { ready = (await fetch(url)).ok; } catch { /* wait for preview */ }
+    if (ready) break;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  if (!ready) throw new Error('Production preview did not become available. Run npm run build first.');
+
+  process.env.CHROME_PATH = chromium.executablePath();
+  chrome = await chromeLauncher.launch({ chromeFlags: ['--headless', '--no-sandbox', '--disable-dev-shm-usage'] });
+  for (const preset of ['desktop', 'mobile']) {
+    const result = await lighthouse(url, { port: chrome.port, output: 'html', ...(preset === 'desktop' ? { preset: 'desktop' } : {}), onlyCategories: ['performance', 'accessibility', 'best-practices', 'seo'] });
+    await writeFile(`${artifacts}/${preset}.html`, Array.isArray(result.report) ? result.report.join('\n') : result.report);
+    const categories = Object.entries(result.lhr.categories).map(([name, category]) => `${name}=${Math.round(category.score * 100)}`).join(' ');
+    console.log(`${preset}: ${categories}`);
+  }
+} finally {
+  if (chrome) await chrome.kill();
+  server.kill('SIGTERM');
+}

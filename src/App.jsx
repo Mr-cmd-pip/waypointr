@@ -1,4 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import MapErrorBoundary from './components/MapErrorBoundary.jsx';
+import { hasWebGL2, isWebGLInitializationError } from './lib/webgl.js';
 // MapLibre (~300 kB gzip) loads after the panel renders, so lists and search appear first.
 const MapView = lazy(() => import('./components/MapView.jsx'));
 import BottomSheet from './components/BottomSheet.jsx';
@@ -15,7 +17,6 @@ import { useMediaQuery } from './hooks/useMediaQuery.js';
 import { useFavorites } from './hooks/useFavorites.js';
 import { useLiveVehicles } from './hooks/useLiveVehicles.js';
 import { href, encodePoint, decodePoint } from './lib/router.js';
-import { filterGroups } from './lib/search.js';
 import { directionVariants, orderedStops, legPieces, boundsOf } from './lib/routeView.js';
 import { planTrip } from './lib/routing/index.js';
 
@@ -40,6 +41,10 @@ export default function App() {
   const [focus, setFocus] = useState(/** @type {{coord:[number, number], key:string}|null} */ (null));
   const [locateError, setLocateError] = useState(/** @type {string|null} */ (null));
   const [result, setResult] = useState({ status: 'idle', options: [] });
+  const [mapState, setMapState] = useState(() => hasWebGL2()
+    ? { status: 'loading', message: '' }
+    : { status: 'unavailable', message: 'This browser or device does not provide WebGL2.' });
+  const [mapAttempt, setMapAttempt] = useState(0);
 
   const view = TAB_OF[loc.view] ? loc.view : 'routes';
   const tab = TAB_OF[view];
@@ -100,18 +105,18 @@ export default function App() {
       if (!desktop && options.length) setSnap('half');
     }, 30);
     return () => clearTimeout(t);
-  }, [planKey, data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [planKey, data]);
 
   const option = result.options[selected] || null;
 
   /* ---------- map inputs ---------- */
   const mapRoutes = useMemo(() => {
     if (!data) return [];
-    if (view === 'routes' || view === 'route') return filterGroups(data.groups, query, modes).flatMap((g) => g.routes);
-    if (view === 'place' && place) return place.routeIds.map((id) => data.routeById.get(id)).filter(Boolean);
-    if (view === 'saved') return favs.routes.flatMap((id) => data.groupById.get(id)?.routes || []);
+    // Route browsing should keep the base map unobstructed. Geometry appears only
+    // for an explicitly opened route or a selected trip option (below).
+    if (view === 'route' && variant) return [variant.route];
     return [];
-  }, [data, view, query, modes, place, favs.routes]);
+  }, [data, view, variant]);
 
   const highlight = useMemo(() => {
     if (!variant || !data) return null;
@@ -170,6 +175,12 @@ export default function App() {
     if (r) navigate(href('route', r.groupId, { r: r.id }));
   }, [data]);
   const onPlaceClick = useCallback((id) => navigate(href('place', id)), []);
+  const clearMapSelection = useCallback(() => {
+    setPicking(null);
+    setFocus(null);
+    setResult({ status: 'idle', options: [] });
+    navigate(href('routes'));
+  }, []);
   /** Link target for a route id (map chooser links support Cmd/middle-click). */
   const routeHref = useCallback((id) => {
     const r = data?.routeById.get(id);
@@ -190,6 +201,27 @@ export default function App() {
       { enableHighAccuracy: true, timeout: 10000 },
     );
   }, [setPlan]);
+  const failMap = useCallback((error) => {
+    setPicking(null);
+    setMapState({
+      status: 'unavailable',
+      message: isWebGLInitializationError(error)
+        ? 'The map could not start because WebGL2 is unavailable.'
+        : 'The map could not initialize. Your route and trip planning tools are still available.',
+    });
+  }, []);
+  const retryMap = useCallback(() => {
+    if (!hasWebGL2()) {
+      setMapState({ status: 'unavailable', message: 'WebGL2 is still unavailable in this browser.' });
+      return;
+    }
+    setMapState({ status: 'loading', message: '' });
+    setMapAttempt((n) => n + 1);
+  }, []);
+  const continueWithoutMap = useCallback(() => {
+    setPicking(null);
+    setMapState({ status: 'disabled', message: '' });
+  }, []);
   const onFocus = useCallback((coord) => {
     setFocus({ coord, key: `${coord.join(',')}:${Date.now()}` });
     if (!desktop) setSnap('half');
@@ -218,13 +250,16 @@ export default function App() {
         onSwap={() => setPlan({ from: planTo, to: planFrom })} onModes={(m) => setPlan({ modes: m })}
         departAt={planAt} onDepart={(v) => setPlan({ at: v })}
         picking={picking} onPick={setPicking} onLocate={onLocate}
+        canPickOnMap={mapState.status !== 'unavailable' && mapState.status !== 'disabled'}
         result={result} selected={selected} onSelect={setSelected} favs={favs} locateError={locateError} />
     );
   } else if (view === 'places') content = <PlacesList data={data} />;
   else if (view === 'saved') content = <SavedView data={data} favs={favs} />;
   else content = <RouteBrowser data={data} query={query} modes={modes} onQuery={setQuery} onModes={setModes} favs={favs} />;
 
-  const map = (
+  const mapFallback = <MapUnavailable message={mapState.message} disabled={mapState.status === 'disabled'} onRetry={retryMap} onContinue={continueWithoutMap} />;
+  const map = mapState.status === 'unavailable' || mapState.status === 'disabled' ? mapFallback : (
+    <MapErrorBoundary key={mapAttempt} fallback={mapFallback} onFailure={failMap}>
     <Suspense fallback={<div role="status" className="skeleton h-full w-full rounded-none"><span className="sr-only">Loading map…</span></div>}>
     <MapView
       scheme={scheme}
@@ -243,8 +278,10 @@ export default function App() {
       routeHref={routeHref}
       onPlaceClick={onPlaceClick}
       onMapClick={onMapClick}
+      onFailure={failMap}
     />
     </Suspense>
+    </MapErrorBoundary>
   );
 
   const pickBanner = picking && (
@@ -269,7 +306,10 @@ export default function App() {
             <Footer meta={data?.meta} />
           </main>
         </aside>
-        <div className="relative min-w-0 flex-1">{map}{pickBanner}</div>
+        <div className="relative min-w-0 flex-1">
+          {map}{pickBanner}
+          {(view === 'route' || view === 'plan') && <button type="button" onClick={clearMapSelection} className="absolute right-4 bottom-4 z-10 min-h-11 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-4 text-sm font-semibold shadow-lg hover:bg-[var(--bg-subtle)]">Clear route / reset map</button>}
+        </div>
       </div>
     );
   }
@@ -278,6 +318,7 @@ export default function App() {
     <div className="relative h-full overflow-hidden">
       <a href="#panel" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded focus:bg-[var(--bg)] focus:p-2">Skip to panel</a>
       <div className="absolute inset-0">{map}</div>
+      {(view === 'route' || view === 'plan') && <button type="button" onClick={clearMapSelection} className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-10 min-h-11 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm font-semibold shadow-lg">Clear route / reset map</button>}
       {pickBanner}
       <BottomSheet
         snap={snap}
@@ -299,6 +340,21 @@ export default function App() {
         </main>
       </BottomSheet>
     </div>
+  );
+}
+
+function MapUnavailable({ message, disabled, onRetry, onContinue }) {
+  return (
+    <section className="flex h-full min-h-48 w-full items-start justify-center bg-[var(--bg-subtle)] px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-5 sm:pt-[max(1.25rem,env(safe-area-inset-top))] min-[900px]:items-center min-[900px]:pt-5" aria-label="Map unavailable">
+      <div className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 shadow-sm sm:rounded-2xl sm:p-5">
+        <p role="status" aria-live="polite" className="font-semibold leading-tight">{disabled ? 'Continuing without the map' : 'Map unavailable'}</p>
+        <p className="mt-1 text-sm leading-snug text-[var(--fg-muted)]">{disabled ? 'Route browsing, search, trip planning, and saved places remain available in this panel.' : (message || 'The map did not start. Route browsing and trip planning are still available.')}</p>
+        <div className="mt-3 flex flex-wrap gap-2 sm:mt-4">
+          <button type="button" onClick={onRetry} className="min-h-11 rounded-xl bg-[var(--fg)] px-4 font-medium text-[var(--bg)]">{disabled ? 'Try map again' : 'Retry map'}</button>
+          {!disabled && <button type="button" onClick={onContinue} className="min-h-11 rounded-xl border border-[var(--border)] px-4 font-medium hover:bg-[var(--bg-muted)]">Continue without map</button>}
+        </div>
+      </div>
+    </section>
   );
 }
 

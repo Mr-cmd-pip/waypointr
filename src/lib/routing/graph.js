@@ -33,7 +33,7 @@
  * @property {typeof import('./config.js').DEFAULTS} opts
  */
 import { haversine, GridIndex } from '../geo.js';
-import { DEFAULTS, SPEED_KMH, LOCAL } from './config.js';
+import { DEFAULTS, SPEED_KMH, LOCAL, DERIVED_BOARDING_MODES, DERIVED_ENDPOINT_MODES } from './config.js';
 import { islandOf } from '../regions.js';
 
 /**
@@ -74,7 +74,16 @@ export function buildGraph(routes, stops, options = {}) {
   const patterns = [];
   for (const r of routes) {
     if (!boardable(r)) continue;
-    const idx = r.stops.map((s) => stopIndex.get(s.stopId)).filter((i) => i !== undefined);
+    // Geometry-sampled points are not passenger stops on buses. Ferry geometry
+    // may use derived terminal landings, but never intermediate samples. Without
+    // this gate a long-distance bus passing a location can appear locally
+    // boardable even though OSM lists no passenger stop there.
+    const idx = r.stops
+      .filter((ref, i, all) => ref.role !== 'derived'
+        || DERIVED_BOARDING_MODES.has(r.mode)
+        || (DERIVED_ENDPOINT_MODES.has(r.mode) && (i === 0 || i === all.length - 1)))
+      .map((s) => stopIndex.get(s.stopId))
+      .filter((i) => i !== undefined);
     if (idx.length < 2) continue;
     const cum = cumulativeDistances(r, idx, stops, opts.rideDetour);
     patterns.push({ id: patterns.length, routeId: r.id, reversed: false, assumed: false, stopIdx: idx, dist: cum });

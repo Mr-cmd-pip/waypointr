@@ -29,7 +29,6 @@ export function useLocalStorage(key, initial) {
     const on = (e) => e.key === k && setValue(read());
     addEventListener('storage', on);
     return () => removeEventListener('storage', on);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [k]);
   return [value, set];
 }

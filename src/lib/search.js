@@ -22,6 +22,55 @@ export function score(q, text) {
   return 0;
 }
 
+// Common commuter names for locations already present in the local dataset.
+// These aliases do not add locations or coordinates; the canonical record remains
+// the source of the displayed pin. Keep names normalized through `norm`.
+const LOCATION_ALIASES = new Map([
+  ['colon obelisk', ['colon street']],
+  ['cebu institute of technology university', ['cit u', 'cit university', 'cit u university']],
+  ['cebu it park transport terminal', ['it park']],
+  ['sm city cebu', ['sm cebu']],
+  ['sm seaside city cebu', ['sm seaside']],
+  ['cebu south bus terminal', ['south bus terminal']],
+  ['cebu north bus terminal', ['north bus terminal']],
+  ['mactan cebu international airport', ['mactan airport', 'airport']],
+]);
+
+/** Bounded Damerau-Levenshtein distance for typo-tolerant token matching. */
+function editDistance(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      current[j] = Math.min(current[j - 1] + 1, previous[j] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      rowMin = Math.min(rowMin, current[j]);
+    }
+    if (rowMin > max) return max + 1;
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+function fuzzyScore(query, text) {
+  const qWords = query.split(' ').filter(Boolean);
+  const textWords = text.split(' ').filter(Boolean);
+  if (!qWords.length) return 0;
+  const max = qWords.length > 1 ? 1 : (qWords[0].length >= 8 ? 2 : 1);
+  const matched = qWords.filter((word) => textWords.some((candidate) => candidate === word || editDistance(word, candidate, max) <= max));
+  return matched.length === qWords.length ? 24 : 0;
+}
+
+function locationTextScore(query, text) {
+  if (text === query) return 100;
+  if (text.startsWith(`${query} `)) return 80;
+  if (text.includes(` ${query} `) || text.endsWith(` ${query}`)) return 60;
+  const queryWords = query.split(' ').filter(Boolean);
+  const textWords = new Set(text.split(' ').filter(Boolean));
+  return queryWords.length > 1 && queryWords.every((word) => textWords.has(word)) ? 30 : 0;
+}
+
 /**
  * @typedef {Object} RouteGroup
  * @property {string} id
@@ -56,22 +105,41 @@ export function filterGroups(groups, query, modes) {
  * @param {LocationHit[]} index
  * @param {string} query
  * @param {number} [limit]
+ * @param {{near?:[number, number]}} [options] Nearby coordinate is only supplied after an explicit location choice.
  */
-export function searchLocations(index, query, limit = 8) {
+export function searchLocations(index, query, limit = 8, options = {}) {
   const q = norm(query);
   if (q.length < 2) return [];
   const rank = { saved: 6, bus_terminal: 5, ferry_terminal: 5, port: 4, station: 3, landmark: 2, stop: 1 };
   const seen = new Set();
-  return index
-    .map((h) => ({ h, s: score(q, norm(h.name)) + (rank[h.kind] || 0) }))
+  const scored = index
+    .map((h) => {
+      const name = norm(h.name);
+      const aliases = LOCATION_ALIASES.get(name) || [];
+      const alias = aliases.reduce((best, value) => Math.max(best, score(q, value)), 0);
+      const textScore = locationTextScore(q, name) || fuzzyScore(q, name);
+      const distance = options.near ? Math.hypot((h.coord[0] - options.near[0]) * 111_000 * Math.cos(options.near[1] * Math.PI / 180), (h.coord[1] - options.near[1]) * 111_000) : Infinity;
+      return { h, s: Math.max(textScore, alias) + (rank[h.kind] || 0) + (distance < 2000 ? (2000 - distance) / 1000 : 0) };
+    })
     .filter((x) => x.s > 6)
-    .sort((a, b) => b.s - a.s)
+    .sort((a, b) => b.s - a.s || a.h.name.localeCompare(b.h.name));
+  const matchingNameCounts = new Map();
+  for (const { h } of scored) {
+    const key = norm(h.name);
+    matchingNameCounts.set(key, (matchingNameCounts.get(key) || 0) + 1);
+  }
+  return scored
     .filter(({ h }) => {
-      const k = norm(h.name);
+      // Collapse duplicate OSM representations of the same point, while retaining
+      // distinct same-name destinations so users can disambiguate them.
+      const k = `${norm(h.name)}:${h.coord[0].toFixed(4)}:${h.coord[1].toFixed(4)}`;
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
     })
     .slice(0, limit)
-    .map((x) => x.h);
+    .map(({ h }) => {
+      if ((matchingNameCounts.get(norm(h.name)) || 0) < 2) return h;
+      return { ...h, detail: `${h.detail || h.kind} · ${h.coord[1].toFixed(3)}, ${h.coord[0].toFixed(3)}` };
+    });
 }

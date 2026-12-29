@@ -8,6 +8,7 @@ import { MODES, MODE_META, modeColors } from '../lib/modes.js';
 import { ModeIcon, modeIconMarkup } from './icons.jsx';
 import { kindLabel } from '../hooks/useTransitData.js';
 import { href } from '../lib/router.js';
+import { isWebGLInitializationError } from '../lib/webgl.js';
 
 /**
  * Basemap: OpenFreeMap vector tiles (OpenStreetMap data, no API key).
@@ -47,6 +48,7 @@ const FALLBACK_STYLE = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'ba
  *   onRouteClick: (id:string) => void,
  *   onPlaceClick: (id:string) => void,
  *   onMapClick: (coord:[number, number]) => void,
+ *   onFailure?: (error:unknown) => void,
  * }} props
  */
 export default function MapView(props) {
@@ -59,10 +61,36 @@ export default function MapView(props) {
   const placeMarkers = useRef(/** @type {maplibregl.Marker[]} */ ([]));
   const endpointMarkers = useRef(/** @type {Record<string, maplibregl.Marker>} */ ({}));
   const [failed, setFailed] = useState(false);
+  const [contextLost, setContextLost] = useState(false);
 
   /* ---- create map once ---- */
   useEffect(() => {
-    const map = new maplibregl.Map({
+    /** @type {maplibregl.Map|null} */ let map = null;
+    /** @type {ReturnType<typeof setTimeout>|null} */ let fallbackTimer = null;
+    /** @type {ReturnType<typeof setTimeout>|null} */ let contextTimer = null;
+    let fatalReported = false;
+    let styleLoaded = false;
+    const reportFailure = (error) => {
+      if (fatalReported) return;
+      fatalReported = true;
+      propsRef.current.onFailure?.(error);
+    };
+    const onWindowError = (event) => {
+      if (isWebGLInitializationError(event.error || event.message)) {
+        event.preventDefault();
+        reportFailure(event.error || new Error(event.message));
+      }
+    };
+    const onUnhandledRejection = (event) => {
+      if (isWebGLInitializationError(event.reason)) {
+        event.preventDefault();
+        reportFailure(event.reason);
+      }
+    };
+    window.addEventListener('error', onWindowError);
+    window.addEventListener('unhandledrejection', onUnhandledRejection);
+    try {
+    map = new maplibregl.Map({
       container: /** @type {HTMLDivElement} */ (el.current),
       style: STYLE[propsRef.current.scheme],
       center: CEBU,
@@ -73,28 +101,55 @@ export default function MapView(props) {
       dragRotate: false,
       pitchWithRotate: false,
     });
+    mapRef.current = map;
     map.touchZoomRotate.disableRotation();
     map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: OSM_CREDIT }), 'bottom-right');
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: false }), 'top-right');
-    map.getCanvas().setAttribute('aria-label', 'Transit map of Cebu. Use arrow keys to pan and plus or minus to zoom.');
+    const canvas = map.getCanvas();
+    canvas.setAttribute('aria-label', 'Transit map of Cebu. Use arrow keys to pan and plus or minus to zoom.');
+    const onContextLost = (event) => {
+      event.preventDefault();
+      setContextLost(true);
+      if (contextTimer) clearTimeout(contextTimer);
+      contextTimer = setTimeout(() => reportFailure(new Error('The map graphics context could not be restored.')), 8000);
+    };
+    const onContextRestored = () => {
+      if (contextTimer) clearTimeout(contextTimer);
+      contextTimer = null;
+      try {
+        map?.resize();
+        map?.triggerRepaint();
+        setContextLost(false);
+      } catch (error) {
+        reportFailure(error);
+      }
+    };
+    canvas.addEventListener('webglcontextlost', onContextLost);
+    canvas.addEventListener('webglcontextrestored', onContextRestored);
     map.on('style.load', () => {
+      try {
+      if (!map) return;
+      styleLoaded = true;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
       addLayers(map);
       setReady((n) => n + 1);
+      } catch (error) { reportFailure(error); }
     });
     // If the basemap style can't load, switch to a blank style so our layers still render.
-    let styleLoaded = false;
-    map.once('style.load', () => { styleLoaded = true; });
     const fallback = () => {
       if (styleLoaded) return;
       styleLoaded = true;
       setFailed(true);
-      map.setStyle(/** @type {any} */ (FALLBACK_STYLE));
+      try { map?.setStyle(/** @type {any} */ (FALLBACK_STYLE)); }
+      catch (error) { reportFailure(error); }
     };
-    const timer = setTimeout(fallback, 8000);
+    fallbackTimer = setTimeout(fallback, 8000);
     map.on('error', (e) => {
       const msg = String(e?.error?.message || '');
+      if (isWebGLInitializationError(e?.error || msg)) { reportFailure(e.error); return; }
       if (!styleLoaded && (/style|fetch|Failed/i.test(msg) || e?.error?.status)) fallback();
+      else if (styleLoaded && (e?.error?.status || /tile|fetch|network/i.test(msg))) setFailed(true);
     });
     map.once('remove', () => clearTimeout(timer));
 
@@ -165,8 +220,26 @@ export default function MapView(props) {
     map.getCanvas().addEventListener('mouseleave', () => hover.remove());
     map.on('zoomend', () => updateMarkerVisibility(map, placeMarkers.current));
     map.on('movestart', (e) => { if (e.originalEvent) userMoved.current = true; });
-    mapRef.current = map;
-    return () => map.remove();
+    return () => {
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      if (contextTimer) clearTimeout(contextTimer);
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
+      window.removeEventListener('error', onWindowError);
+      window.removeEventListener('unhandledrejection', onUnhandledRejection);
+      if (mapRef.current === map) mapRef.current = null;
+      map?.remove();
+    };
+    } catch (error) {
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      if (contextTimer) clearTimeout(contextTimer);
+      window.removeEventListener('error', onWindowError);
+      window.removeEventListener('unhandledrejection', onUnhandledRejection);
+      try { map?.remove(); } catch { /* partially initialized map */ }
+      mapRef.current = null;
+      reportFailure(error);
+      return undefined;
+    }
   }, []);
 
   /* ---- theme ---- */
@@ -251,7 +324,7 @@ export default function MapView(props) {
       div.innerHTML = `<span style="display:grid;place-items:center;width:28px;height:28px;border-radius:50%;font:700 13px/1 var(--font-sans);color:#fff;background:${role === 'from' ? '#16213e' : '#c8102e'};border:3px solid #fff;box-shadow:0 1px 4px rgb(0 0 0/.35)">${role === 'from' ? 'A' : 'B'}</span>`;
       endpointMarkers.current[role] = new maplibregl.Marker({ element: div }).setLngLat(c).addTo(map);
     }
-  }, [props.endpoints.from, props.endpoints.to]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [props.endpoints.from, props.endpoints.to]);
 
   /* ---- camera ---- */
   // Refit when the fit target changes, and again when the bottom sheet's height
@@ -263,13 +336,13 @@ export default function MapView(props) {
     if (!map || !props.fit || userMoved.current) return;
     const [a, b, c, d] = props.fit.bounds;
     map.fitBounds([[a, b], [c, d]], { padding: pad(props.padding), maxZoom: 15.5, duration: reduceMotion() ? 0 : 700 });
-  }, [props.fit?.key, props.padding.bottom]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [props.fit?.key, props.padding.bottom]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !props.focus) return;
     map.easeTo({ center: props.focus.coord, zoom: Math.max(map.getZoom(), 15.5), padding: pad(props.padding), duration: reduceMotion() ? 0 : 500 });
-  }, [props.focus?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [props.focus?.key]);
 
   return (
     <div className="relative h-full w-full">
@@ -277,7 +350,12 @@ export default function MapView(props) {
       <Legend />
       {failed && (
         <p role="status" className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 rounded-lg bg-[var(--bg)] px-3 py-2 text-sm shadow">
-          Basemap unavailable (offline?). Routes are still shown.
+          Map tiles are unavailable. Route information remains available.
+        </p>
+      )}
+      {contextLost && (
+        <p role="status" className="absolute top-14 left-1/2 -translate-x-1/2 rounded-lg bg-[var(--bg)] px-3 py-2 text-sm shadow">
+          Map paused while graphics recover…
         </p>
       )}
     </div>
@@ -326,6 +404,7 @@ MapView.propTypes = {
   onPlaceClick: PropTypes.func.isRequired,
   routeHref: PropTypes.func.isRequired,
   onMapClick: PropTypes.func.isRequired,
+  onFailure: PropTypes.func,
 };
 
 /* ------------------------------------------------------------------ */

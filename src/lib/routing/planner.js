@@ -53,7 +53,7 @@
  * @property {number} transfers
  * @property {{amount:number|null, complete:boolean}} fare
  * @property {string} signature
- * @property {('fastest'|'fewest-transfers'|'least-walking')[]} labels
+ * @property {('fastest'|'fewest-transfers'|'least-walking'|'cheapest')[]} labels
  * @property {Date|null} departAt
  * @property {Date|null} arriveAt
  *
@@ -194,7 +194,8 @@ function dijkstra(g, origins, targets, routePenalty, modes, prof) {
         const wait = dep ? dep.waitMin : WAIT_MIN[r.mode];
         info = { wait, departure: dep && dep.basis !== 'hours' ? dep.text : dep?.text || null };
         dt = wait;
-        c = wait + prof.transferPenalty + e.cost + (routePenalty.get(p.routeId) || 0);
+        const transferCost = hasRide(prevEdge, prev, u) ? prof.transferPenalty : 0;
+        c = wait + transferCost + e.cost + (routePenalty.get(p.routeId) || 0);
       } else if (e.kind === 'ride') {
         const r = g.routes.get(g.patterns[e.pattern].routeId);
         const f = r.mode === 'ferry' || r.schedule?.duration ? 1 : trafficAt(at(prof.departAt, elapsed[u])).factor;
@@ -377,6 +378,12 @@ export function planTrip(g, from, to, o = {}) {
   const departAt = o.departAt ?? null;
   const base = { transferPenalty: g.opts.transferPenalty, walkWeight: g.opts.walkWeight, departAt };
 
+  // Identical endpoints should not produce arbitrary transit detours from
+  // nearby stops. Preserve a zero-distance walk result for this case only.
+  if (haversine(from.coord, to.coord) <= 1) {
+    return [summarise([{ type: 'walk', from: { coord: from.coord, name: from.name || null }, to: { coord: to.coord, name: to.name || null }, distM: 0, min: 0 }], departAt)];
+  }
+
   /** @type {TripOption[]} */
   const transit = [];
   /** @type {TripOption|null} */
@@ -465,4 +472,10 @@ export function labelOptions(list) {
   if (fewest !== fastest && fewest.transfers < fastest.transfers) fewest.labels.push('fewest-transfers');
   const leastWalk = list.reduce((a, b) => (b.walkM < a.walkM ? b : a));
   if (leastWalk !== fastest && fastest.walkM - leastWalk.walkM > 150) leastWalk.labels.push('least-walking');
+  // A fare badge is meaningful only when every itinerary has a complete fare.
+  // Partial totals cannot be compared against a nominally cheaper unknown fare.
+  if (list.length > 1 && list.every((o) => o.fare?.complete && Number.isFinite(o.fare.amount))) {
+    const cheapest = list.reduce((a, b) => (b.fare.amount < a.fare.amount ? b : a));
+    cheapest.labels.push('cheapest');
+  }
 }

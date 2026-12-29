@@ -71,12 +71,10 @@ describe.skipIf(!has)('real dataset', () => {
     expect(opts.some((o) => modes(o).includes('ferry') && modes(o).some((m) => m.startsWith('jeep')))).toBe(true);
   });
 
-  it('reaches a port beyond walking distance by local transport (Colon → Bantayan)', () => {
+  it('does not force an unsupported Colon → Bantayan trip using sampled long-distance bus points', () => {
     const opts = planTrip(g, { coord: [123.9005, 10.2955] }, { coord: [123.799, 11.156] }); // Santa Fe
-    expect(opts.length).toBeGreaterThan(0);
-    const [o] = opts;
-    expect(o.legs.some((l) => l.type === 'local')).toBe(true);
-    expect(o.legs.some((l) => l.type === 'ride' && byId.get(l.routeId).mode === 'ferry')).toBe(true);
+    const rides = opts.flatMap((o) => o.legs).filter((l) => l.type === 'ride');
+    expect(rides.some((l) => byId.get(l.routeId).mode === 'provincial_bus' && l.from.derived)).toBe(false);
   });
 
   describe('Bohol', () => {

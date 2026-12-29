@@ -5,7 +5,7 @@ import { Icon } from './icons.jsx';
 
 export function Brand({ compact = false }) {
   return (
-    <a href={href('routes')} className="inline-flex items-center gap-2 rounded-lg" aria-label="WayPointr home">
+    <a href={href('routes')} className="inline-flex items-center gap-2 rounded-lg">
       <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" width={compact ? 26 : 30} height={compact ? 26 : 30} />
       <span className="leading-none">
         <span translate="no" className={`font-display block font-extrabold tracking-tight ${compact ? 'text-[22px]' : 'text-[26px]'}`}>WayPointr</span>

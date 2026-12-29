@@ -22,6 +22,17 @@ export const WAIT_MIN = /** @type {Record<Mode, number>} */ ({
   ferry: 30,
 });
 
+/**
+ * Modes that may board at a sampled point when OSM supplies no stop node.
+ * Local jeepneys commonly board along their route; sampled bus points are
+ * geometry aids only. Ferries use only their first and last derived points as
+ * landings, never intermediate points.
+ */
+export const DERIVED_BOARDING_MODES = /** @type {ReadonlySet<string>} */ (new Set(['jeep_traditional', 'jeep_modern']));
+
+/** Ferry route geometry supplies landing endpoints, but no intermediate stops. */
+export const DERIVED_ENDPOINT_MODES = /** @type {ReadonlySet<string>} */ (new Set(['ferry']));
+
 export const DEFAULTS = {
   /** Walking speed, metres per minute (≈ 4.5 km/h). */
   walkSpeed: 75,

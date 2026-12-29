@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildGraph, planTrip, legFare, parseDurationMin } from './index.js';
 import { pruneDetours } from './planner.js';
+import fs from 'node:fs';
 
 // Synthetic network near Cebu. 0.001° ≈ 110 m.
 const X = 123.9, Y = 10.3;
@@ -41,6 +42,56 @@ describe('graph', () => {
     const pats = g2.patterns.map((p) => [p.routeId, p.reversed, p.assumed]);
     expect(pats).toEqual([['v1', false, false], ['v1', true, false], ['ow', false, false], ['ow', true, true]]);
   });
+
+  it('does not make geometry-sampled bus points available for boarding', () => {
+    const coach = route('coach', ['a1', 'a2', 'a3'], {
+      mode: 'provincial_bus',
+      stops: [
+        { stopId: 'a1', role: 'stop' },
+        { stopId: 'a2', role: 'derived' },
+        { stopId: 'a3', role: 'stop' },
+      ],
+    });
+    const g = buildGraph([coach], stops);
+    const pattern = g.patterns.find((p) => p.routeId === 'coach');
+    expect(pattern.stopIdx.map((i) => g.stops[i].id)).toEqual(['a1', 'a3']);
+    expect(g.adj[g.stopIndex.get('a2')]).toEqual([]);
+  });
+
+  it('keeps sampled boarding points available for local jeepney routes', () => {
+    const jeep = route('jeep', ['a1', 'a2', 'a3'], {
+      stops: [
+        { stopId: 'a1', role: 'stop' },
+        { stopId: 'a2', role: 'derived' },
+        { stopId: 'a3', role: 'stop' },
+      ],
+    });
+    const g = buildGraph([jeep], stops);
+    expect(g.patterns.find((p) => p.routeId === 'jeep').stopIdx.map((i) => g.stops[i].id)).toEqual(['a1', 'a2', 'a3']);
+  });
+});
+
+describe('real dataset routing regression', () => {
+  const read = (name) => JSON.parse(fs.readFileSync(new URL(`../../../public/data/${name}.json`, import.meta.url), 'utf8'));
+  const routes = read('routes'); const transitStops = read('stops'); const places = read('places');
+  const origin = transitStops.find((s) => s.name === 'Colon Obelisk');
+  const destination = places.find((p) => p.name === 'Cebu IT Park Transport Terminal');
+  const candidates = planTrip(buildGraph(routes, transitStops), origin, destination);
+
+  it('does not use the Bacolod–Cebu provincial service as a downtown local boarding route', () => {
+    expect(origin.coord[0]).toBeGreaterThan(123.89);
+    expect(origin.coord[0]).toBeLessThan(123.92);
+    expect(candidates.length).toBeGreaterThan(0);
+    expect(candidates.flatMap((o) => o.legs).filter((l) => l.type === 'ride').map((l) => l.routeId))
+      .not.toContain('osm-r15029535');
+  });
+
+  it('does not board the Bacolod–Cebu route at geometry-sampled points on an ambiguous Colon locality', () => {
+    const ambiguousColon = { coord: [123.76149, 10.21989], name: 'Colon' };
+    const candidates = planTrip(buildGraph(routes, transitStops), ambiguousColon, destination);
+    expect(candidates.flatMap((o) => o.legs).filter((l) => l.type === 'ride').map((l) => l.routeId))
+      .not.toContain('osm-r15029535');
+  });
 });
 
 describe('planTrip', () => {
@@ -60,6 +111,11 @@ describe('planTrip', () => {
   it('respects one-way patterns (cannot ride a mapped one-way route backwards)', () => {
     const opts = planTrip(g, { coord: P(0.02, 0.0005) }, { coord: P(0, 0.0005) }).filter((o) => o.signature !== 'walk');
     expect(opts).toEqual([]);
+  });
+  it('returns only a zero-distance walk when origin and destination are identical', () => {
+    const opts = planTrip(g, { coord: P(0, 0), name: 'Same place' }, { coord: P(0, 0), name: 'Same place' });
+    expect(opts).toHaveLength(1);
+    expect(opts[0].legs).toEqual([{ type: 'walk', from: { coord: P(0, 0), name: 'Same place' }, to: { coord: P(0, 0), name: 'Same place' }, distM: 0, min: 0 }]);
   });
   it('prefers a direct route over a transfer when a penalty applies', () => {
     const D = route('d', ['a1', 'b3'], { stopDistM: [0, 4200] }); // a bit longer, no transfer
@@ -136,6 +192,18 @@ describe('time-aware planning', async () => {
     const list = [mk('a', 30, 2, 400), mk('b', 35, 0, 600), mk('c', 40, 1, 100)];
     labelOptions(list);
     expect(list.map((x) => x.labels)).toEqual([['fastest'], ['fewest-transfers'], ['least-walking']]);
+  });
+
+  it('labels the cheapest option only when every fare is complete', () => {
+    const complete = [
+      { signature: 'a', totalMin: 30, transfers: 0, walkM: 300, fare: { amount: 24, complete: true }, labels: [] },
+      { signature: 'b', totalMin: 35, transfers: 0, walkM: 300, fare: { amount: 18, complete: true }, labels: [] },
+    ];
+    labelOptions(complete);
+    expect(complete[1].labels).toContain('cheapest');
+    const partial = complete.map((o) => ({ ...o, labels: [], fare: { ...o.fare, complete: false } }));
+    labelOptions(partial);
+    expect(partial.some((o) => o.labels.includes('cheapest'))).toBe(false);
   });
 });
 

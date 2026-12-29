@@ -10,11 +10,19 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "npm run build && playwright test",
+    "test:e2e:run": "playwright test",
+    "test:e2e:live": "npm run build && WAYPOINTR_LIVE_MAP=1 playwright test --grep @live",
+    "lint": "eslint src scripts tests *.config.js",
+    "audit:lighthouse": "node scripts/run-lighthouse.mjs",
     "data:fetch": "node scripts/fetch-osm.mjs",
     "data:build": "node scripts/fetch-osm.mjs --offline",
     "icons": "node scripts/make-icons.mjs",
     "typecheck": "tsc -p jsconfig.json",
-    "audit:contrast": "node scripts/contrast-audit.mjs"
+    "audit:contrast": "node scripts/contrast-audit.mjs",
+    "data:validate": "node scripts/validate-data.mjs",
+    "data:scenarios": "node scripts/audit-scenarios.mjs",
+    "routing:diagnose": "node scripts/diagnose-routing.mjs"
   },
   "dependencies": {
     "@fontsource/barlow": "^5.3.0",
@@ -25,6 +33,8 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.13",
@@ -32,6 +42,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "eslint": "^9.39.5",
     "jsdom": "^31.0.1",
     "sharp": "^0.35.5",
     "tailwindcss": "^4.3.5",

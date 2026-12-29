@@ -14,6 +14,6 @@
     "maxNodeModuleJsDepth": 0,
     "resolveJsonModule": true
   },
-  "include": ["src/lib/**/*.js", "src/data/**/*.js", "src/hooks/**/*.js", "scripts/**/*.js", "scripts/**/*.mjs"],
+  "include": ["src/lib/**/*.js", "src/data/**/*.js", "src/hooks/**/*.js", "scripts/**/*.js", "scripts/**/*.mjs", "scripts/**/*.d.ts"],
   "exclude": ["**/*.test.js", "node_modules", "dist"]
 }

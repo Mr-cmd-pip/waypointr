@@ -10,11 +10,12 @@ import { Icon } from './icons.jsx';
  * @param {{
  *  label:string, letter:'A'|'B', value:{coord:[number, number], name:string|null}|null,
  *  index: import('../lib/search.js').LocationHit[], saved: {id:string,name:string,coord:[number, number]}[],
+ *  nearbyCoord?:[number, number], pickAvailable?:boolean,
  *  onChange:(v:{coord:[number, number], name:string|null}|null)=>void,
  *  onPickOnMap:()=>void, picking:boolean, onLocate:()=>void,
  * }} props
  */
-export default function LocationInput({ label, letter, value, index, saved, onChange, onPickOnMap, picking, onLocate }) {
+export default function LocationInput({ label, letter, value, index, saved, nearbyCoord, pickAvailable = true, onChange, onPickOnMap, picking, onLocate }) {
   const id = useId();
   const [text, setText] = useState(value?.name || '');
   const [open, setOpen] = useState(false);
@@ -28,19 +29,19 @@ export default function LocationInput({ label, letter, value, index, saved, onCh
     if (typing.current && !value) { typing.current = false; return; }
     typing.current = false;
     setText(value ? value.name || 'Dropped pin' : '');
-  }, [value?.coord?.[0], value?.coord?.[1], value?.name]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [value?.coord?.[0], value?.coord?.[1], value?.name]);
 
   const options = useMemo(() => {
     if (text.trim().length < 2 || (value && text === (value.name || 'Dropped pin')))
       return saved.map((s) => ({ id: s.id, name: s.name, kind: 'saved', coord: s.coord, detail: 'Saved' }));
     const savedHits = searchLocations(saved.map((s) => ({ ...s, kind: 'saved', detail: 'Saved' })), text, 3);
-    const local = [...savedHits, ...searchLocations(index, text, 8 - savedHits.length)];
+    const local = [...savedHits, ...searchLocations(index, text, 8 - savedHits.length, { near: nearbyCoord })];
     const hits = addr.q === text.trim() ? addr.hits : [];
     const action = geocoderEnabled() && text.trim().length >= 3 && addr.q !== text.trim()
       ? [{ id: 'geocode', name: `Search addresses for “${text.trim()}”`, kind: 'action', coord: null, detail: 'OpenStreetMap' }]
       : [];
     return [...local, ...hits, ...action];
-  }, [text, index, saved, value, addr]);
+  }, [text, index, saved, value, addr, nearbyCoord]);
 
   const searchAddresses = async () => {
     const q = text.trim();
@@ -96,8 +97,8 @@ export default function LocationInput({ label, letter, value, index, saved, onCh
           onKeyDown={onKeyDown}
           className="h-12 min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] px-3 text-base placeholder:text-[var(--fg-muted)]"
         />
-        <button type="button" onClick={onPickOnMap} aria-pressed={picking} aria-label={`Pick ${label.toLowerCase()} on the map`} title="Pick on map"
-          className={`grid size-12 shrink-0 place-items-center rounded-xl border ${picking ? 'border-transparent bg-[var(--fg)] text-[var(--bg)]' : 'border-[var(--border)] hover:bg-[var(--bg-muted)]'}`}>
+        <button type="button" onClick={onPickOnMap} aria-pressed={picking} aria-label={`Pick ${label.toLowerCase()} on the map${pickAvailable ? '' : ' (unavailable)'}`} title={pickAvailable ? 'Pick on map' : 'Map unavailable'} disabled={!pickAvailable}
+          className={`grid size-12 shrink-0 place-items-center rounded-xl border disabled:cursor-not-allowed disabled:opacity-50 ${picking ? 'border-transparent bg-[var(--fg)] text-[var(--bg)]' : 'border-[var(--border)] hover:bg-[var(--bg-muted)]'}`}>
           <Icon.Pin />
         </button>
         <button type="button" onClick={onLocate} aria-label={`Use my location as ${label.toLowerCase()}`} title="Use my location"
@@ -113,8 +114,10 @@ export default function LocationInput({ label, letter, value, index, saved, onCh
               onMouseDown={(e) => { e.preventDefault(); choose(o); }}
               className={`flex min-h-11 cursor-pointer items-center gap-2 px-3 py-2 ${i === active ? 'bg-[var(--bg-muted)]' : ''}`}>
               {o.kind === 'saved' ? <Icon.Star size={16} filled className="text-amber-500" /> : o.kind === 'action' ? <Icon.Search size={16} className="text-[var(--fg-muted)]" /> : <Icon.Pin size={16} className="text-[var(--fg-muted)]" />}
-              <span className="min-w-0 flex-1 truncate">{o.name}</span>
-              <span className="shrink-0 text-xs text-[var(--fg-muted)] capitalize">{o.detail}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{o.name}</span>
+                {o.detail && <span className="block break-words text-xs leading-4 text-[var(--fg-muted)]">{o.detail}</span>}
+              </span>
             </li>
           ))}
           {addr.q === text.trim() && addr.status === 'loading' && <li role="presentation" className="px-3 py-2 text-sm text-[var(--fg-muted)]">Searching addresses…</li>}
@@ -135,6 +138,8 @@ LocationInput.propTypes = {
   value: PropTypes.object,
   index: PropTypes.array.isRequired,
   saved: PropTypes.array.isRequired,
+  nearbyCoord: PropTypes.array,
+  pickAvailable: PropTypes.bool,
   onChange: PropTypes.func.isRequired,
   onPickOnMap: PropTypes.func.isRequired,
   picking: PropTypes.bool,

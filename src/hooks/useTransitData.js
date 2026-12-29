@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { norm } from '../lib/search.js';
 import { buildGraph } from '../lib/routing/index.js';
 import { areaLabel, regionOf, REGION_NAMES } from '../lib/regions.js';
+import { haversine } from '../lib/geo.js';
 
 /**
  * @typedef {import('../data/schema.js').Route} Route
@@ -63,6 +64,18 @@ export function useTransitData() {
     const routeById = new Map(routes.map((r) => [r.id, r]));
     const stopById = new Map(raw.stops.map((s) => [s.id, s]));
     const placeById = new Map(raw.places.map((p) => [p.id, p]));
+    const civicHalls = raw.landmarks.filter((l) => l.category === 'townhall');
+    const nearbyContext = (coord, locationName) => {
+      const nearest = (predicate, maxMeters) => civicHalls
+        .filter((l) => predicate(l) && l.name !== locationName)
+        .map((l) => ({ name: l.name, distance: haversine(coord, l.coord) }))
+        .filter((l) => l.distance <= maxMeters)
+        .sort((a, b) => a.distance - b.distance)[0]?.name;
+      const civic = nearest((l) => !/barangay hall/i.test(l.name) && /(city hall|municipal hall|town hall|panlungsod)/i.test(l.name), 3000);
+      const barangay = nearest((l) => /barangay hall/i.test(l.name), 800);
+      return [civic, barangay].filter(Boolean).map((name) => `near ${name}`);
+    };
+    const searchDetail = (detail, coord, name) => [inArea(detail, coord), ...nearbyContext(coord, name)].join(' · ');
 
     /** @type {Map<string, RouteGroup>} */
     const groupById = new Map();
@@ -87,9 +100,9 @@ export function useTransitData() {
 
     /** @type {LocationHit[]} */
     const locationIndex = [
-      ...raw.places.map((p) => ({ id: p.id, name: p.name, kind: p.kind, coord: p.coord, detail: inArea(kindLabel(p.kind), p.coord) })),
-      ...raw.landmarks.map((l) => ({ id: l.id, name: l.name, kind: 'landmark', coord: l.coord, detail: inArea(l.category.replace(/_/g, ' '), l.coord) })),
-      ...raw.stops.filter((s) => s.name && !s.derived).map((s) => ({ id: s.id, name: s.name, kind: 'stop', coord: s.coord, detail: inArea('Stop', s.coord) })),
+      ...raw.places.map((p) => ({ id: p.id, name: p.name, kind: p.kind, coord: p.coord, detail: searchDetail(kindLabel(p.kind), p.coord, p.name) })),
+      ...raw.landmarks.map((l) => ({ id: l.id, name: l.name, kind: 'landmark', coord: l.coord, detail: searchDetail(l.category.replace(/_/g, ' '), l.coord, l.name) })),
+      ...raw.stops.filter((s) => s.name && !s.derived).map((s) => ({ id: s.id, name: s.name, kind: 'stop', coord: s.coord, detail: searchDetail('Stop', s.coord, s.name) })),
     ];
 
     return {

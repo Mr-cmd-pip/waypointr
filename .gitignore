@@ -9,3 +9,6 @@ data/raw/
 # Local knowledge graph from /graphify (rebuild with /graphify)
 graphify-out/
 .playwright-mcp/
+playwright-report/
+test-results/
+artifacts/lighthouse/

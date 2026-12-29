@@ -1,0 +1,41 @@
+name: Browser and quality checks
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test -- --reporter=dot
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run data:validate
+      - run: npm run data:scenarios
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run test:e2e:run
+      - name: Lighthouse mobile and desktop audits
+        run: npm install --no-save --no-package-lock lighthouse@13.9.0 && npm run audit:lighthouse
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-audit-artifacts
+          path: |
+            playwright-report/
+            test-results/
+            artifacts/screenshots/
+            artifacts/lighthouse/
+          if-no-files-found: warn
+          retention-days: 14
