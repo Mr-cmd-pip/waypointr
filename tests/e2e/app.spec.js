@@ -12,6 +12,8 @@ const noWebGL = () => {
 };
 
 const mapStyle = { version: 8, sources: {}, layers: [{ id: 'fixture-background', type: 'background', paint: { 'background-color': '#e9ebee' } }] };
+const APP_BASE_URL = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:4173/';
+const appUrl = (path) => new URL(path.replace(/^\/+/, ''), APP_BASE_URL).toString();
 
 async function stubMapStyle(page) {
   await page.route('https://tiles.openfreemap.org/styles/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mapStyle) }));
@@ -24,7 +26,7 @@ async function capture(page, info, name) {
 }
 
 async function visit(page, path = '/') {
-  await page.goto(path);
+  await page.goto(appUrl(path));
   if (!path.includes('#/plan')) await expect(page.getByText(/\d+ lines?/)).toBeVisible();
   else await expect(page.getByRole('combobox', { name: 'Starting point' })).toBeVisible();
 }
@@ -125,7 +127,7 @@ test('failed map style or tile requests do not block the app', async ({ page }) 
 test('offline mode still loads bundled data and supports route search', async ({ page }) => {
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
-    return url.hostname === '127.0.0.1' ? route.continue() : route.abort('internetdisconnected');
+    return url.hostname === new URL(APP_BASE_URL).hostname ? route.continue() : route.abort('internetdisconnected');
   });
   await page.addInitScript(noWebGL);
   await visit(page);
@@ -136,12 +138,12 @@ test('offline mode still loads bundled data and supports route search', async ({
 });
 
 test('location permission denial and unsupported destinations get useful feedback', async ({ page, context }) => {
-  await context.grantPermissions([], { origin: 'http://127.0.0.1:4173' });
+  await context.grantPermissions([], { origin: new URL(APP_BASE_URL).origin });
   await page.addInitScript(noWebGL);
   await visit(page, '/#/plan');
   await page.getByRole('button', { name: 'Use my location as starting point' }).click();
   await expect(page.getByRole('alert').filter({ hasText: /couldn’t get your location/i })).toBeVisible();
-  await page.goto('/#/plan?from=123.88046,10.29578,CIT-U&to=120.2,7.2,Unknown');
+  await page.goto(appUrl('/#/plan?from=123.88046,10.29578,CIT-U&to=120.2,7.2,Unknown'));
   await expect(page.getByText(/No transit option found/)).toBeVisible();
 });
 
@@ -176,6 +178,44 @@ test('ambiguous Colon search presents choices without selecting one', async ({ p
   await expect(page.getByRole('option', { name: /Colon Obelisk.*near Pari-an Barangay Hall/ })).toBeVisible();
   await expect(destination).toHaveValue('Colon');
   await capture(page, info, 'colon-search-suggestions');
+});
+
+test('production URL keeps route search, planner, saved places, terminals, and theme working @production', async ({ page }) => {
+  test.skip(!process.env.PLAYWRIGHT_BASE_URL, 'Runs only against an explicitly configured deployed URL.');
+  await page.addInitScript(noWebGL);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(appUrl('/'), { waitUntil: 'domcontentloaded' });
+  const routeSearch = page.getByRole('searchbox', { name: 'Search routes' });
+  await expect(routeSearch).toBeVisible({ timeout: 30_000 });
+  await routeSearch.fill('13C');
+  const route = page.getByRole('link', { name: /13C/ }).first();
+  await expect(route).toBeVisible({ timeout: 30_000 });
+  await route.click();
+  await expect(page.getByRole('button', { name: /Clear route/ })).toBeVisible();
+  await page.getByRole('button', { name: /Clear route/ }).click();
+  await expect(page.getByRole('searchbox', { name: 'Search routes' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Plan' }).click();
+  const from = page.getByRole('combobox', { name: 'Starting point' });
+  const to = page.getByRole('combobox', { name: 'Destination' });
+  await from.fill('CIT-U');
+  await page.getByRole('option', { name: /Cebu Institute of Technology/i }).click();
+  await to.fill('Ayala');
+  await page.getByRole('option', { name: /Ayala Center Cebu/i }).click();
+  await page.getByRole('button', { name: 'Swap starting point and destination' }).click();
+  await expect(from).toHaveValue(/Ayala Center Cebu/);
+  await expect(to).toHaveValue(/Cebu Institute of Technology/);
+  await page.getByRole('button', { name: 'Save destination' }).click();
+
+  await page.getByRole('link', { name: 'Saved' }).click();
+  await expect(page.getByText('Cebu Institute of Technology')).toBeVisible();
+  await page.getByRole('link', { name: 'Terminals' }).click();
+  const terminals = page.getByRole('searchbox', { name: 'Search terminals and ports' });
+  await terminals.fill('South Bus Terminal');
+  await expect(page.getByText('Cebu South Bus Terminal')).toBeVisible();
+  await page.getByRole('button', { name: /Switch to (dark|light) theme/ }).click();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('searchbox', { name: 'Search terminals and ports' })).toBeVisible({ timeout: 30_000 });
 });
 
 test('captures routes, terminals, saved, trip planner and theme screens', async ({ page }, info) => {
@@ -223,8 +263,50 @@ test('axe reports no serious or critical issues on the map fallback and route li
   }
 });
 
-test('live map integration @live', async ({ page }) => {
+test('live map integration @live', async ({ page }, info) => {
   test.skip(!process.env.WAYPOINTR_LIVE_MAP, 'Only run when explicitly requested; uses the public tile provider.');
+  const webgl2 = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    try {
+      const context = canvas.getContext('webgl2');
+      context?.getExtension('WEBGL_lose_context')?.loseContext();
+      return Boolean(context);
+    } catch { return false; }
+  });
+  test.skip(!webgl2, 'This browser runtime does not expose WebGL2 for live map integration.');
+  const pageErrors = [];
+  const failedRequests = [];
+  const httpErrors = [];
+  const consoleErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+  page.on('requestfailed', (request) => failedRequests.push(`${request.url()}: ${request.failure()?.errorText || 'failed'}`));
+  page.on('response', (response) => {
+    if (response.url().startsWith('https://tiles.openfreemap.org/') && response.status() >= 400) httpErrors.push(`${response.status()} ${response.url()}`);
+  });
+  const styleResponse = page.waitForResponse((response) => response.url().startsWith('https://tiles.openfreemap.org/styles/'), { timeout: 30_000 }).catch(() => null);
+  const vectorTileResponse = page.waitForResponse((response) => response.url().includes('/planet/') && response.url().endsWith('.pbf'), { timeout: 30_000 }).catch(() => null);
   await visit(page);
   await expect(page.locator('.maplibregl-canvas')).toBeVisible({ timeout: 15_000 });
+  const style = await styleResponse;
+  expect(style?.ok(), 'OpenFreeMap style request should succeed in the live integration test').toBe(true);
+  const vectorTile = await vectorTileResponse;
+  expect(vectorTile?.ok(), 'OpenFreeMap vector tile request should succeed in the live integration test').toBe(true);
+  expect(await page.getByRole('region', { name: 'Map unavailable' }).count()).toBe(0);
+  expect(pageErrors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+  await page.waitForTimeout(1200);
+  if (failedRequests.length || httpErrors.length) console.warn(`Live map requests: ${[...failedRequests, ...httpErrors].join(' | ')}`);
+  await capture(page, info, 'live-map-default');
+  const search = page.getByRole('searchbox', { name: 'Search routes' });
+  await search.fill('13C');
+  await page.getByRole('link', { name: /13C/ }).first().click();
+  const clear = page.getByRole('button', { name: /Clear route/ });
+  await expect(clear).toBeVisible();
+  await page.waitForTimeout(1200);
+  await capture(page, info, 'live-map-selected-route');
+  await clear.click();
+  await expect(page.getByRole('searchbox', { name: 'Search routes' })).toBeVisible();
+  await page.waitForTimeout(1200);
+  await capture(page, info, 'live-map-cleared');
 });

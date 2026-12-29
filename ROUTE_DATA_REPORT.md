@@ -128,3 +128,6 @@ The most relevant current routing examples remain in `SCENARIO_TEST_REPORT.md`: 
 ## Deployment and visual refinement follow-up (2026-12-30)
 
 No transportation records were edited in this UI and deployment pass. Validation remains 154 routes, 0 structural errors, and 161 review items. The current app still has not been independently verified against live official operator records. No new fare, timetable, or service-status claims were introduced.
+## Current deployment note (2026-12-30)
+
+The Pages release and production map checks do not validate service truth. No route records or fare/schedule values changed in this phase. Counts remain 154 routes, 0 structural errors, and 161 review items; independent route verification remains outstanding.

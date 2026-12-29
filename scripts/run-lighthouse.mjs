@@ -1,8 +1,11 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import lighthouse from 'lighthouse';
-import chromeLauncher from 'chrome-launcher';
 import { chromium } from '@playwright/test';
+
+// chrome-launcher is CommonJS and does not provide an ESM default export.
+const chromeLauncher = createRequire(import.meta.url)('chrome-launcher');
 
 const url = 'http://127.0.0.1:4174';
 const artifacts = 'artifacts/lighthouse';

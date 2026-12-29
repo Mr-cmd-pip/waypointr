@@ -172,3 +172,33 @@ Changed graph eligibility: sampled points remain usable for traditional/modern j
 A 32-case scenario suite is in place. It resolves 31 anchor pairs and returns options for 29, leaves the unsupported destination unresolved, and returns no option for Talisay City Hall → SM Seaside and ambiguous bare “Colon”. The outside-area Tagbilaran → IT Park smoke result is highly complex (four transfers and ~PHP 1,014 modeled), so it is recorded as suspicious, not endorsed.
 
 Updated reports: ROUTING_ALGORITHM_REPORT.md and SCENARIO_TEST_REPORT.md. `npm test` reports 130 passing tests (16 files); typecheck, data validation, scenario smoke command, routing diagnostic, and production build pass. Playwright, axe, Lighthouse, and lint remain unavailable/unconfigured. Production readiness remains unestablished.
+
+## Live deployment and final verification (2026-12-30)
+
+The authorized Pages deployment completed for commit [`6e280ed96084fd3b8935dc585c5252036b5a1938`](https://github.com/Mr-cmd-pip/waypointr/commit/6e280ed96084fd3b8935dc585c5252036b5a1938). Deployment run: [GitHub Pages build and deploy](https://github.com/Mr-cmd-pip/waypointr/actions/runs/52576427600). The Pages workflow passed, and the served HTML references the exact local build asset hashes (`index-ZVFfqNeF.js` and `index-qtSxAmf1.css`) at the `/waypointr/` subpath.
+
+Focused Chromium production checks passed 2/2. They exercised the live route search/detail/clear flow, trip planner autocomplete and swap, saving a destination, terminal search, theme toggle and refresh. The live map check received successful OpenFreeMap style and vector tile responses, reported no page or console errors, showed the clean default map, drew the selected 13C route, then cleared it. Evidence: [`live-map-default-desktop.png`](artifacts/screenshots/after/live-map-default-desktop.png), [`live-map-selected-route-desktop.png`](artifacts/screenshots/after/live-map-selected-route-desktop.png), and [`live-map-cleared-desktop.png`](artifacts/screenshots/after/live-map-cleared-desktop.png).
+
+The corrected deterministic local suite passed **39 tests with 6 explicit skips** across Chromium, Firefox, and WebKit. Skips are 3 live-only tests and 3 deployed-URL-only tests. Unit tests remained **138/138**; typecheck, lint, data validation, scenario audit, and production build passed. The all-engine production URL attempt was not clean (33 passed, 9 timed out/failed after 4.7 minutes under concurrent remote loads); it is not counted as a pass. Production-only checks are therefore recorded as Chromium evidence only. No unsupported cross-browser live-map claim is made.
+
+Lighthouse's first CI attempt installed successfully but exposed a CommonJS import error for `chrome-launcher`; the import has been corrected in the follow-up working changes. A local no-save Lighthouse install then stalled and was stopped without changing the lockfile. Lighthouse scores remain **unverified** pending the next quality workflow. The tile-dependent contrast script also remains unavailable in this network context.
+
+### Evidence-based ratings
+
+| Category | Before this phase | After this phase | Evidence / limit |
+|---|---:|---:|---|
+| Visual design | 7 | 7 | Small mobile fallback refinement; no broad redesign. |
+| User experience | 7 | 7.5 | Chromium production commuter flow passed; route confidence remains data-limited. |
+| Branding | 7 | 7 | Existing Cebu signboard identity preserved. |
+| Navigation | 8 | 8 | Route detail, clear, history, tabs and refresh exercised. |
+| Map usability | 6 | 7 | Live basemap and controls rendered in Chromium; other live engines limited by test environment. |
+| Route visualization | 6 | 7 | Live selected route and clear/reset screenshots show selected-only overlay behavior. |
+| Search experience | 7 | 7.5 | Production route search, autocomplete and ambiguous Colon tests passed. |
+| Trip planning | Not rated | 7 | Production autocomplete and swap passed; service guidance remains unverified. |
+| Mobile responsiveness | 8 | 8 | Nine widths had no horizontal overflow; 320px fallback actions remain visible. |
+| Accessibility | 7 | 7 | axe found no serious/critical violations on four sections; manual screen reader testing absent. |
+| Performance | Unverified | Unverified | Lighthouse did not produce scores. |
+| Functionality | 8 | 8.5 | 138 unit tests, 39 deterministic browser tests, and focused production Chromium flow passed. |
+| Overall quality | 6.5 | 7 | Deployment and core flow verified; data accuracy and Lighthouse keep this well below 9. |
+
+Transportation data accuracy remains a separate **unverified** category. The 154-route structural audit still has 161 review items and no independent current operator verification. Production readiness: **deployed, but not fully established** until Lighthouse succeeds and direct live map behavior is confirmed in supported user browsers beyond Chromium.

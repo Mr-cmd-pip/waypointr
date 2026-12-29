@@ -68,3 +68,6 @@ After map stability/search work, verification reports **138 unit tests passed**,
 ## Deployment and visual refinement follow-up (2026-12-30)
 
 The static scenario audit remains 29/32 with candidates and 31/32 anchor pairs resolved. No scenarios were made to pass by weakening routing constraints in this UI pass. Browser E2E now has 39 passing tests plus 3 skipped live map integration tests. The skipped external map cases do not change real-world scenario confidence.
+## Current deployment note (2026-12-30)
+
+No scenario result or service claim changed. Static audit remains 29/32 candidates and 31/32 anchor pairs. Production Chromium smoke verifies interface behavior, not real-world correctness of any route output.

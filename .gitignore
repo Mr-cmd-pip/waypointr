@@ -12,3 +12,6 @@ graphify-out/
 playwright-report/
 test-results/
 artifacts/lighthouse/
+artifacts/screenshots/chromium/
+artifacts/screenshots/firefox/
+artifacts/screenshots/webkit/

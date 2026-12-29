@@ -7,8 +7,5 @@ declare module 'lighthouse' {
 }
 
 declare module 'chrome-launcher' {
-  const chromeLauncher: {
-    launch(options: { chromeFlags: string[] }): Promise<{ port: number; kill(): Promise<void> }>;
-  };
-  export default chromeLauncher;
+  export function launch(options: { chromeFlags: string[] }): Promise<{ port: number; kill(): Promise<void> }>;
 }

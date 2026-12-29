@@ -73,3 +73,6 @@ Regression evidence after these changes: **138 unit tests passed**, including th
 ## Deployment and visual refinement follow-up (2026-12-30)
 
 No route eligibility, ranking, or graph logic changed in this pass. The prior Colon Street → Cebu IT Park regression and all routing tests remain in place; 138 total unit tests pass. Algorithmic output still must not be treated as independently verified Cebu service advice.
+## Current deployment note (2026-12-30)
+
+No routing graph or recommendation weights changed in this deployment/UI phase. The local 138-unit-test suite and 32-scenario audit still pass. A live map screenshot verifies rendering only; it does not verify that a mapped transit itinerary operates in Cebu.
