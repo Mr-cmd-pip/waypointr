@@ -9,6 +9,7 @@ import RouteDetail from './components/RouteDetail.jsx';
 import TripPlanner from './components/TripPlanner.jsx';
 import { PlacesList, PlaceDetail, SavedView } from './components/Places.jsx';
 import { Brand, Footer, SectionNav, ThemeToggle } from './components/Chrome.jsx';
+import { Icon } from './components/icons.jsx';
 import { SkeletonList } from './components/ui.jsx';
 import { useTransitData } from './hooks/useTransitData.js';
 import { useHashLocation, navigate } from './hooks/useHashLocation.js';
@@ -36,6 +37,7 @@ export default function App() {
   const [query, setQuery] = useState(() => (loc.view === 'routes' ? loc.params.get('q') || '' : ''));
   const [modes, setModes] = useState(/** @type {() => Set<string>} */ (() => new Set(loc.view === 'routes' ? (loc.params.get('modes') || '').split(',').filter(Boolean) : [])));
   const [snap, setSnap] = useState(/** @type {'peek'|'half'|'full'} */ ('half'));
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sheetH, setSheetH] = useState(0);
   const [picking, setPicking] = useState(/** @type {'from'|'to'|null} */ (null));
   const [focus, setFocus] = useState(/** @type {{coord:[number, number], key:string}|null} */ (null));
@@ -295,19 +297,25 @@ export default function App() {
     return (
       <div className="flex h-full">
         <a href="#panel" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded focus:bg-[var(--bg)] focus:p-2">Skip to panel</a>
-        <aside className="flex h-full w-[420px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg)]">
-          <header className="flex items-center justify-between px-5 pt-4 pb-3">
+        {sidebarOpen && <aside id="route-panel" className="app-sidebar flex h-full w-[448px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg)]">
+          <header className="app-header flex items-center justify-between px-5 pt-4 pb-3">
             <h1 className="m-0"><Brand /></h1>
-            <ThemeToggle scheme={scheme} onToggle={toggle} />
+            <div className="flex items-center gap-1">
+              <ThemeToggle scheme={scheme} onToggle={toggle} />
+              <button type="button" onClick={() => setSidebarOpen(false)} aria-label="Hide route panel" aria-controls="route-panel" className="panel-toggle" title="Expand the map">
+                <Icon.Panel size={18} />
+              </button>
+            </div>
           </header>
           <div className="px-5 pb-3"><SectionNav current={tab} /></div>
-          <main id="panel" tabIndex={-1} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-6">
+          <main id="panel" tabIndex={-1} className="app-main scrollbar-thin min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-6">
             {content}
             <Footer meta={data?.meta} />
           </main>
-        </aside>
+        </aside>}
         <div className="relative min-w-0 flex-1">
           {map}{pickBanner}
+          {!sidebarOpen && <button type="button" className="panel-reopen" onClick={() => setSidebarOpen(true)} aria-label="Show route panel" title="Show routes and trip planner"><Icon.Panel size={18} /><span>WayPointr</span></button>}
           {(view === 'route' || view === 'plan') && <button type="button" onClick={clearMapSelection} className="absolute right-4 bottom-4 z-10 min-h-11 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-4 text-sm font-semibold shadow-lg hover:bg-[var(--bg-subtle)]">Clear route / reset map</button>}
         </div>
       </div>

@@ -98,3 +98,9 @@ That focused deployed flow covers route search/detail/clear, planner autocomplet
 The after screenshots are from the deployed Chromium page. The basemap contains streets and labels; the default view contains no route line. Route detail shows the selected path, and Clear Route returns to the clean view. Tile and style handling passed in Chromium. Firefox/WebKit production URL behavior remains unverified because the multi-engine remote attempt timed out; deterministic local behavior passed in those engines.
 
 The CI Lighthouse step on the first deploy installed Lighthouse but failed when Node attempted a default import from CommonJS `chrome-launcher`. The import is fixed in the next local changes. The temporary local Lighthouse install stalled, so no score is available yet; the new CI run must confirm the fix. The workflow's earlier quality steps all passed (unit, typecheck, lint, data audits, build and Playwright).
+
+## Local design refinement follow-up (2026-12-30)
+
+The UI refinement was tested against the deterministic local build, not the public production deployment. Playwright completed **42 passed, 6 skipped** across Chromium, Firefox, and WebKit. The skips are the suite's live-provider and configured production-URL cases; this run is not production map evidence. Tests exercised 320, 375, 390, 430, 768, 1024, 1280, 1440, and 1920px widths for overflow in light and dark themes. Axe checks for Routes, Plan, Terminals, and Saved in both themes found no serious or critical violations.
+
+The final local production build, 138 unit tests, typecheck, lint, dataset validation, and scenario audit passed. Lighthouse is not installed in this checkout, so no post-refinement mobile or desktop score exists. Live map provider timeouts and physical-device keyboard/touch behavior remain unverified for this redesign. See [`DESIGN_AUDIT.md`](DESIGN_AUDIT.md) for screenshots and detailed design evidence. This local change has not been deployed.

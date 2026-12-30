@@ -24,12 +24,13 @@ PlaceIcon.propTypes = { kind: PropTypes.string.isRequired };
 function PlaceRow({ p }) {
   const n = p.routeIds.length;
   return (
-    <li className="[contain-intrinsic-size:auto_56px] [content-visibility:auto]">
-      <a href={href('place', p.id)} className="flex min-h-14 items-center gap-3 rounded-xl px-2 py-2 hover:bg-[var(--bg-subtle)]">
+    <li className="place-result">
+      <a href={href('place', p.id)} className="place-result-link">
         <PlaceIcon kind={p.kind} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{p.name}</span>
-          <span className="block text-sm text-[var(--fg-muted)]">{kindLabel(p.kind)}{n ? `, ${n} route${n === 1 ? '' : 's'} start or end here` : ''}</span>
+        <span className="place-result-copy">
+          <span className="place-result-title">{p.name}</span>
+          <span className="place-result-meta">{kindLabel(p.kind)}</span>
+          {n > 0 && <span className="place-result-count">{n} mapped route{n === 1 ? '' : 's'} start or end here</span>}
         </span>
         <Icon.Chevron size={18} className="text-[var(--fg-muted)]" />
       </a>
@@ -54,22 +55,32 @@ export function PlacesList({ data }) {
   const featured = list.filter((p) => p.featured);
   const rest = list.filter((p) => !p.featured);
   return (
-    <div>
+    <section aria-labelledby="places-title">
+      <div className="page-intro">
+        <p className="eyebrow"><span className="eyebrow-dot" />Travel hubs</p>
+        <h2 id="places-title" className="page-title">Terminals &amp; ports</h2>
+        <p className="page-description">Find transport hubs and the mapped routes connected to them.</p>
+      </div>
       <label htmlFor="place-search" className="sr-only">Search terminals and ports</label>
-      <input id="place-search" name="place-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Pier 1, South Bus Terminal…"
-        autoComplete="off" spellCheck={false}
-        className="h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] px-3 text-base placeholder:text-[var(--fg-muted)]" />
-      <div role="group" aria-label="Show" className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-muted)] p-1 text-sm">
+      <div className="search-field">
+        <Icon.Search className="search-field-icon" size={19} aria-hidden="true" />
+        <input id="place-search" name="place-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Pier 1, South Bus Terminal…"
+          autoComplete="off" spellCheck={false} />
+        {q && <button type="button" className="search-clear" onClick={() => setQ('')} aria-label="Clear terminal search"><Icon.Close size={17} /></button>}
+      </div>
+      <div role="group" aria-label="Filter terminals and ports" className="place-filters">
         {[['all', 'All'], ['bus', 'Bus & jeep'], ['ferry', 'Ports']].map(([k, l]) => (
           <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}
             className={`min-h-10 rounded-lg ${kind === k ? 'bg-[var(--bg)] font-semibold shadow-sm' : 'text-[var(--fg-muted)]'}`}>{l}</button>
         ))}
       </div>
-      {featured.length > 0 && <Section title="Major terminals & ports"><ul className="-mx-2">{featured.map((p) => <PlaceRow key={p.id} p={p} />)}</ul></Section>}
+      <p className="places-count" aria-live="polite">{list.length} {list.length === 1 ? 'place' : 'places'}</p>
+      {!list.length ? <div className="empty-state" role="status"><span className="empty-state-icon"><Icon.Search size={20} /></span><h3>No hubs found</h3><p>Try a terminal, pier, or broader search.</p></div> : null}
+      {featured.length > 0 && <Section title="Major terminals & ports"><ul className="place-results-list">{featured.map((p) => <PlaceRow key={p.id} p={p} />)}</ul></Section>}
       <Section title={featured.length ? 'Other places' : `${list.length} places`}>
-        <ul className="-mx-2">{rest.map((p) => <PlaceRow key={p.id} p={p} />)}</ul>
+        <ul className="place-results-list">{rest.map((p) => <PlaceRow key={p.id} p={p} />)}</ul>
       </Section>
-    </div>
+    </section>
   );
 }
 PlacesList.propTypes = { data: PropTypes.object };
@@ -176,18 +187,23 @@ export function SavedView({ data, favs }) {
     setRemoved(null);
   };
   return (
-    <div>
+    <section className="saved-view" aria-labelledby="saved-title">
+      <div className="page-intro">
+        <p className="eyebrow"><span className="eyebrow-dot" />Your shortcuts</p>
+        <h2 id="saved-title" className="page-title">Saved</h2>
+        <p className="page-description">Keep everyday routes and places close at hand.</p>
+      </div>
       <Section title="Saved routes">
         {groups.length ? <ul className="-mx-2">{groups.map((g) => <RouteRow key={g.id} group={g} fav onToggleFav={removeRoute} />)}</ul>
-          : <p className="text-sm text-[var(--fg-muted)]">Tap the star on any route to keep it here.</p>}
+          : <SavedEmpty icon={Icon.Route} title="No routes saved yet" description="Save a route when you find one you use often." href={href('routes')} action="Browse routes" />}
       </Section>
       <Section title="Saved places">
         {favs.places.length ? (
-          <ul className="-mx-2">
+          <ul className="saved-place-list">
             {favs.places.map((p) => (
               <li key={p.id} className="flex items-center gap-1">
                 <a href={data.placeById.has(p.id) ? href('place', p.id) : href('plan', null, { to: encodePoint(p.coord, p.name) })}
-                  className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-xl px-2 hover:bg-[var(--bg-subtle)]">
+                  className="saved-place-link">
                   <Icon.Pin className="text-[var(--fg-muted)]" />
                   <span className="truncate font-medium">{p.name}</span>
                 </a>
@@ -196,7 +212,7 @@ export function SavedView({ data, favs }) {
               </li>
             ))}
           </ul>
-        ) : <p className="text-sm text-[var(--fg-muted)]">Save terminals, ports or trip endpoints to reach them quickly.</p>}
+        ) : <SavedEmpty icon={Icon.Building} title="No places saved yet" description="Keep a terminal, port, or trip destination here for your next ride." href={href('places')} action="Browse terminals" />}
       </Section>
       <div role="status" aria-live="polite">
         {removed && (
@@ -207,7 +223,18 @@ export function SavedView({ data, favs }) {
         )}
       </div>
       <p className="mt-6 text-xs text-[var(--fg-muted)]">Saved items stay on this device only.</p>
-    </div>
+    </section>
   );
 }
 SavedView.propTypes = { data: PropTypes.object, favs: PropTypes.object.isRequired };
+
+function SavedEmpty({ icon: EmptyIcon, title, description, href: target, action }) {
+  return (
+    <div className="saved-empty">
+      <span className="saved-empty-icon"><EmptyIcon size={18} /></span>
+      <div className="saved-empty-copy"><h4>{title}</h4><p>{description}</p></div>
+      <a href={target} className="saved-empty-action">{action}<Icon.Chevron size={15} /></a>
+    </div>
+  );
+}
+SavedEmpty.propTypes = { icon: PropTypes.elementType.isRequired, title: PropTypes.string.isRequired, description: PropTypes.string.isRequired, href: PropTypes.string.isRequired, action: PropTypes.string.isRequired };

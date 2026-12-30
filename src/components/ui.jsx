@@ -52,7 +52,7 @@ PanelHeader.propTypes = { backHref: PropTypes.string, backLabel: PropTypes.strin
 
 export function Section({ title, children, aside }) {
   return (
-    <section className="mt-6">
+    <section className="content-section mt-6">
       <div className="mb-2 flex items-baseline justify-between gap-2">
         <h3 className="font-display text-[17px] font-semibold text-[var(--fg-muted)]">{title}</h3>
         {aside}

@@ -101,7 +101,7 @@ describe('TripPlanner', () => {
 
   it('explains when no option is found', () => {
     render(<TripPlanner {...props} result={{ status: 'done', options: [] }} />);
-    expect(screen.getByText(/No transit option found/)).toBeTruthy();
+    expect(screen.getByText(/No mapped option found/)).toBeTruthy();
   });
 });
 
@@ -121,7 +121,7 @@ describe('RouteBrowser', () => {
     expect(screen.getByText('2 lines')).toBeTruthy();
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search routes' }), 'srp');
     expect(screen.getByText('1 line')).toBeTruthy();
-    expect(screen.getByText(/SRP ↔ SM Cebu/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /MY01.*SRP.*SM Cebu/ })).toBeTruthy();
     await userEvent.clear(screen.getByRole('searchbox', { name: 'Search routes' }));
     await userEvent.click(screen.getByRole('button', { name: /^Jeepney$/ }));
     expect(screen.getByRole('button', { name: /^Jeepney$/ }).getAttribute('aria-pressed')).toBe('true');

@@ -202,3 +202,11 @@ Lighthouse's first CI attempt installed successfully but exposed a CommonJS impo
 | Overall quality | 6.5 | 7 | Deployment and core flow verified; data accuracy and Lighthouse keep this well below 9. |
 
 Transportation data accuracy remains a separate **unverified** category. The 154-route structural audit still has 161 review items and no independent current operator verification. Production readiness: **deployed, but not fully established** until Lighthouse succeeds and direct live map behavior is confirmed in supported user browsers beyond Chromium.
+
+## Local product-design refinement (2026-12-30)
+
+The next iteration is a local UI refinement only; it has **not** been pushed or deployed. It updates the route directory, trip planner result hierarchy and step timeline, terminal and saved-place screens, shared surfaces, and desktop map-panel collapse/reopen behavior. See [`DESIGN_AUDIT.md`](DESIGN_AUDIT.md) and its linked before/after screenshots for design rationale and visual evidence.
+
+Final local checks: **138 unit tests passed**; deterministic Playwright **42 passed, 6 skipped** across Chromium, Firefox, and WebKit; typecheck, lint, data validation, scenario audit, production build, and `git diff --check` passed. The browser suite covers the main sections with axe in light and dark themes and nine widths from 320px to 1920px; it reported no serious or critical axe findings. Existing skips are live-provider and configured production URL cases. No live production test was run against this redesign.
+
+Data remains unchanged: 154 route records, 0 structural errors, 161 review findings, and 29/32 planner candidates in the static scenario audit. No numeric Lighthouse result is available because Lighthouse is not installed in this checkout; performance remains unverified. The previous intermittent production map timeout was not re-tested against this local build. Production readiness remains **not established**. This work is awaiting review and is not a new production release.

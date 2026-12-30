@@ -131,3 +131,7 @@ No transportation records were edited in this UI and deployment pass. Validation
 ## Current deployment note (2026-12-30)
 
 The Pages release and production map checks do not validate service truth. No route records or fare/schedule values changed in this phase. Counts remain 154 routes, 0 structural errors, and 161 review items; independent route verification remains outstanding.
+
+## Local design refinement follow-up (2026-12-30)
+
+No route records, fare values, schedule values, service statuses, or routing rules changed in the local product-design refinement. Validation remains **154 routes, 0 structural errors, 161 review findings**. The 38 repeated identity keys (76 records), geometry and source review flags, and absent independent official verification remain open. The current interface makes mapped / unconfirmed service status and unavailable fare information more scannable, but this presentation does not increase underlying evidence quality. See [`DESIGN_AUDIT.md`](DESIGN_AUDIT.md).

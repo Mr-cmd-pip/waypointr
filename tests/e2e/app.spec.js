@@ -22,7 +22,7 @@ async function stubMapStyle(page) {
 async function capture(page, info, name) {
   const path = `artifacts/screenshots/${info.project.name}/${name}.png`;
   await mkdir(dirname(path), { recursive: true });
-  await page.screenshot({ path, fullPage: true });
+  await page.screenshot({ path, fullPage: false });
 }
 
 async function visit(page, path = '/') {
@@ -54,7 +54,7 @@ test('WebGL2 unavailable keeps commuter tools usable without initializing a map'
   expect(pageErrors).toEqual([]);
 });
 
-test('map-unavailable fallback stays compact on a 320px mobile viewport', async ({ page }) => {
+test('map-unavailable fallback stays compact on a 320px mobile viewport', async ({ page }, info) => {
   await page.addInitScript(noWebGL);
   await page.setViewportSize({ width: 320, height: 568 });
   await visit(page);
@@ -64,6 +64,7 @@ test('map-unavailable fallback stays compact on a 320px mobile viewport', async 
   expect(bounds?.height).toBeLessThan(200);
   await expect(page.getByRole('button', { name: 'Retry map' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continue without map' })).toBeVisible();
+  await capture(page, info, 'map-unavailable-mobile');
 });
 
 test('constructor WebGL failure is contained and can be manually retried', async ({ page }) => {
@@ -144,7 +145,7 @@ test('location permission denial and unsupported destinations get useful feedbac
   await page.getByRole('button', { name: 'Use my location as starting point' }).click();
   await expect(page.getByRole('alert').filter({ hasText: /couldn’t get your location/i })).toBeVisible();
   await page.goto(appUrl('/#/plan?from=123.88046,10.29578,CIT-U&to=120.2,7.2,Unknown'));
-  await expect(page.getByText(/No transit option found/)).toBeVisible();
+  await expect(page.getByText(/No mapped option found/)).toBeVisible();
 });
 
 test('route details, browser history, clear route and theme switch remain available', async ({ page }, info) => {
@@ -153,14 +154,15 @@ test('route details, browser history, clear route and theme switch remain availa
   const search = page.getByRole('searchbox', { name: 'Search routes' });
   await search.fill('13C');
   await page.getByRole('link', { name: /13C/ }).first().click();
-  await expect(page.getByRole('button', { name: /Clear route/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Clear route \/ reset map/ })).toBeVisible();
   await capture(page, info, 'route-details');
   await page.goBack();
   await expect(page.getByRole('searchbox', { name: 'Search routes' })).toBeVisible();
   await page.goForward();
-  await expect(page.getByRole('button', { name: /Clear route/ })).toBeVisible();
-  await page.getByRole('button', { name: /Clear route/ }).click();
-  await expect(page.getByRole('button', { name: /Clear route/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Clear route \/ reset map/ })).toBeVisible();
+  await page.getByRole('button', { name: /Clear route \/ reset map/ }).click();
+  await expect(page.getByRole('heading', { name: 'Find your line' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Clear route \/ reset map/ })).toHaveCount(0);
   const theme = page.getByRole('button', { name: /Switch to (dark|light) theme/ });
   const currentTheme = await theme.getAttribute('aria-label');
   await theme.click();
@@ -180,6 +182,17 @@ test('ambiguous Colon search presents choices without selecting one', async ({ p
   await capture(page, info, 'colon-search-suggestions');
 });
 
+test('desktop route panel can collapse to reveal the map and reopen', async ({ page }) => {
+  await page.addInitScript(noWebGL);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await visit(page);
+  await page.getByRole('button', { name: 'Hide route panel' }).click();
+  await expect(page.getByRole('button', { name: 'Show route panel' })).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Search routes' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show route panel' }).click();
+  await expect(page.getByRole('searchbox', { name: 'Search routes' })).toBeVisible();
+});
+
 test('production URL keeps route search, planner, saved places, terminals, and theme working @production', async ({ page }) => {
   test.skip(!process.env.PLAYWRIGHT_BASE_URL, 'Runs only against an explicitly configured deployed URL.');
   await page.addInitScript(noWebGL);
@@ -191,8 +204,8 @@ test('production URL keeps route search, planner, saved places, terminals, and t
   const route = page.getByRole('link', { name: /13C/ }).first();
   await expect(route).toBeVisible({ timeout: 30_000 });
   await route.click();
-  await expect(page.getByRole('button', { name: /Clear route/ })).toBeVisible();
-  await page.getByRole('button', { name: /Clear route/ }).click();
+  await expect(page.getByRole('button', { name: /Clear route \/ reset map/ })).toBeVisible();
+  await page.getByRole('button', { name: /Clear route \/ reset map/ }).click();
   await expect(page.getByRole('searchbox', { name: 'Search routes' })).toBeVisible();
 
   await page.getByRole('link', { name: 'Plan' }).click();
@@ -231,6 +244,22 @@ test('captures routes, terminals, saved, trip planner and theme screens', async 
   await page.getByRole('link', { name: 'Plan' }).click();
   await expect(page.getByRole('combobox', { name: 'Starting point' })).toBeVisible();
   await capture(page, info, 'trip-planner');
+  const from = page.getByRole('combobox', { name: 'Starting point' });
+  const to = page.getByRole('combobox', { name: 'Destination' });
+  await from.fill('CIT-U');
+  await page.getByRole('option', { name: /Cebu Institute of Technology/i }).click();
+  await to.fill('Ayala');
+  await page.getByRole('option', { name: /Ayala Center Cebu/i }).click();
+  await expect(page.getByRole('heading', { name: /route options?/i })).toBeVisible();
+  await page.getByRole('button', { name: /\d+ min/ }).first().click();
+  const timeline = page.getByRole('list', { name: 'Step-by-step journey' });
+  await expect(timeline).toBeVisible();
+  await page.locator('.itinerary-card.is-selected').evaluate((card) => {
+    const panel = document.getElementById('panel');
+    const scroller = panel.scrollHeight > panel.clientHeight ? panel : panel.parentElement;
+    scroller.scrollTop += card.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  });
+  await capture(page, info, 'trip-plan-steps');
   const theme = page.getByRole('button', { name: /Switch to (dark|light) theme/ });
   await theme.click();
   await capture(page, info, 'theme-toggled');
@@ -246,9 +275,14 @@ test('mobile, tablet and wide desktop layouts do not overflow horizontally', asy
     { width: 1280, height: 720 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 },
   ]) {
     await page.setViewportSize(viewport);
-    const widths = await page.evaluate(() => ({ body: document.documentElement.scrollWidth, viewport: window.innerWidth }));
-    expect(widths.body).toBeLessThanOrEqual(widths.viewport);
-    if (viewport.width === 320 || viewport.width === 1920) await capture(page, { project: { name: test.info().project.name } }, `routes-${viewport.width}px`);
+    const theme = page.getByRole('button', { name: /Switch to (dark|light) theme/ });
+    for (const target of ['light', 'dark']) {
+      if ((await theme.getAttribute('aria-label')) === `Switch to ${target} theme`) await theme.click();
+      await expect(theme).toHaveAttribute('aria-label', target === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
+      const widths = await page.evaluate(() => ({ body: document.documentElement.scrollWidth, viewport: window.innerWidth }));
+      expect(widths.body).toBeLessThanOrEqual(widths.viewport);
+      if (viewport.width === 320 || viewport.width === 1920) await capture(page, { project: { name: test.info().project.name } }, `routes-${viewport.width}px-${target}`);
+    }
   }
 });
 
@@ -260,6 +294,12 @@ test('axe reports no serious or critical issues on the map fallback and route li
     if (view !== 'routes') await page.getByRole('link', { name: view === 'places' ? 'Terminals' : view === 'saved' ? 'Saved' : 'Plan' }).click();
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(results.violations.filter((v) => ['critical', 'serious'].includes(v.impact)), `${view} has serious axe violations`).toEqual([]);
+    await page.getByRole('button', { name: /Switch to (dark|light) theme/ }).click();
+    await page.waitForTimeout(180); // let the short theme transition settle before measuring contrast
+    const darkResults = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    expect(darkResults.violations.filter((v) => ['critical', 'serious'].includes(v.impact)), `${view} dark theme has serious axe violations`).toEqual([]);
+    await page.getByRole('button', { name: /Switch to (dark|light) theme/ }).click();
+    await page.waitForTimeout(180);
   }
 });
 
@@ -301,7 +341,7 @@ test('live map integration @live', async ({ page }, info) => {
   const search = page.getByRole('searchbox', { name: 'Search routes' });
   await search.fill('13C');
   await page.getByRole('link', { name: /13C/ }).first().click();
-  const clear = page.getByRole('button', { name: /Clear route/ });
+  const clear = page.getByRole('button', { name: /Clear route \/ reset map/ });
   await expect(clear).toBeVisible();
   await page.waitForTimeout(1200);
   await capture(page, info, 'live-map-selected-route');

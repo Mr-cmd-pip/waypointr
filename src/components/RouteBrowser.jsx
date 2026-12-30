@@ -5,85 +5,94 @@ import { filterGroups } from '../lib/search.js';
 import { href } from '../lib/router.js';
 import { Icon, ModeIcon } from './icons.jsx';
 import { FilterChip, ModeBadge, SkeletonList, StarButton } from './ui.jsx';
+import { peso } from '../lib/format.js';
 
-/** One row in a list of route groups. */
+/** One signboard-inspired, scannable route result. */
 export function RouteRow({ group, fav, onToggleFav }) {
-  const r = group.primary;
-  const title = r.from && r.to ? `${r.from} ↔ ${r.to}` : r.name;
+  const route = group.primary;
+  const from = route.from || route.name;
+  const to = route.to || '';
   return (
-    <li className="flex items-center gap-1 [contain-intrinsic-size:auto_56px] [content-visibility:auto]">
-      <a href={href('route', group.id)} className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-2 hover:bg-[var(--bg-subtle)]">
-        <span className="w-[5.5rem] shrink-0"><ModeBadge mode={r.mode} code={r.code} fill /></span>
-        <span className="min-w-0">
-          <span className="block truncate font-medium">{title}</span>
-          <span className="block truncate text-sm text-[var(--fg-muted)]">
-            {r.operator || MODE_META[r.mode].label}{group.area ? `, ${group.area}` : ''}
+    <li className="route-result group">
+      <a href={href('route', group.id)} className="route-result-link">
+        <span className="route-result-plate"><ModeBadge mode={route.mode} code={route.code} size="lg" /></span>
+        <span className="route-result-copy">
+          <span className="route-result-title"><span className="route-result-place">{from}</span>{to && <><span aria-hidden="true" className="route-result-arrow">→</span><span className="route-result-place">{to}</span></>}</span>
+          <span className="route-result-meta">
+            <span>{MODE_META[route.mode].label}</span>
+            {route.operator && <><span aria-hidden="true">·</span><span className="truncate">{route.operator}</span></>}
+          </span>
+          <span className="route-result-data">
+            {route.fare?.amount != null
+              ? <span>{peso(route.fare.amount)} <span className="text-[var(--fg-muted)]">estimated</span></span>
+              : <span className="text-[var(--fg-muted)]">Fare unavailable</span>}
+            {group.area && <><span aria-hidden="true">·</span><span>{group.area}</span></>}
           </span>
         </span>
+        <Icon.Chevron className="route-result-chevron" size={18} aria-hidden="true" />
       </a>
-      {onToggleFav && <StarButton active={fav} onClick={() => onToggleFav(group.id)} label={fav ? `Remove ${r.code || r.name} from saved` : `Save ${r.code || r.name}`} />}
+      {onToggleFav && <StarButton active={fav} onClick={() => onToggleFav(group.id)} label={fav ? `Remove ${route.code || route.name} from saved` : `Save ${route.code || route.name}`} />}
     </li>
   );
 }
 RouteRow.propTypes = { group: PropTypes.object.isRequired, fav: PropTypes.bool, onToggleFav: PropTypes.func };
 
-/**
- * Searchable, filterable list of lines.
- * @param {{data: import('../hooks/useTransitData.js').TransitData|null, query:string, modes:Set<string>, onQuery:(q:string)=>void, onModes:(m:Set<string>)=>void, favs: ReturnType<typeof import('../hooks/useFavorites.js').useFavorites>}} props
- */
+/** Searchable and filterable Cebu route directory. */
 export default function RouteBrowser({ data, query, modes, onQuery, onModes, favs }) {
   const results = useMemo(() => (data ? filterGroups(data.groups, query, modes) : []), [data, query, modes]);
-  const toggle = (m) => {
+  const toggle = (mode) => {
     const next = new Set(modes);
-    next.has(m) ? next.delete(m) : next.add(m);
+    next.has(mode) ? next.delete(mode) : next.add(mode);
     onModes(next);
   };
 
   return (
-    <div>
+    <section className="route-browser" aria-labelledby="route-browser-title">
+      <div className="page-intro">
+        <p className="eyebrow"><span className="eyebrow-dot" />Cebu route directory</p>
+        <h2 id="route-browser-title" className="page-title">Find your line</h2>
+        <p className="page-description">Search by route code, landmark, or destination.</p>
+      </div>
+
       <label htmlFor="route-search" className="sr-only">Search routes</label>
-      <div className="relative">
-        <Icon.Search className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--fg-muted)]" />
+      <div className="search-field">
+        <Icon.Search className="search-field-icon" size={19} aria-hidden="true" />
         <input
-          id="route-search"
-          type="search"
-          value={query}
-          onChange={(e) => onQuery(e.target.value)}
-          name="route-search"
-          spellCheck={false}
-          placeholder="13C, Talamban, SM City…"
-          autoComplete="off"
-          enterKeyHint="search"
-          className="h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] pr-3 pl-10 text-base placeholder:text-[var(--fg-muted)]"
-        />
+          id="route-search" type="search" value={query} onChange={(event) => onQuery(event.target.value)}
+          name="route-search" spellCheck={false} placeholder="Try 13C, Colon, or Ayala…"
+          autoComplete="off" enterKeyHint="search" />
+        {query && <button type="button" className="search-clear" onClick={() => onQuery('')} aria-label="Clear route search"><Icon.Close size={17} /></button>}
       </div>
 
-      <div role="group" aria-label="Filter by mode" className="mt-3 flex flex-wrap gap-2">
-        {MODES.map((m) => (
-          <FilterChip key={m} pressed={modes.has(m)} onClick={() => toggle(m)} style={chipStyle(m)}>
-            <ModeIcon mode={m} size={16} />
-            {MODE_META[m].label}
-          </FilterChip>
-        ))}
-      </div>
-
-      <p className="mt-4 mb-1 text-sm text-[var(--fg-muted)]" aria-live="polite">
-        {data ? `${results.length} ${results.length === 1 ? 'line' : 'lines'}` : 'Loading routes…'}
-      </p>
-      {!data ? (
-        <SkeletonList />
-      ) : results.length ? (
-        <ul className="-mx-2">
-          {results.map((g) => (
-            <RouteRow key={g.id} group={g} fav={favs.isRouteFav(g.id)} onToggleFav={favs.toggleRoute} />
+      <div className="route-filter-area">
+        <div role="group" aria-label="Filter routes by transportation mode" className="route-filters">
+          {MODES.map((mode) => (
+            <FilterChip key={mode} pressed={modes.has(mode)} onClick={() => toggle(mode)} style={chipStyle(mode)}>
+              <ModeIcon mode={mode} size={16} />{MODE_META[mode].label}
+            </FilterChip>
           ))}
+        </div>
+        {modes.size > 0 && <button type="button" className="clear-filters" onClick={() => onModes(new Set())}>Clear filters</button>}
+      </div>
+
+      <div className="route-results-heading">
+        <h3>Routes</h3>
+        <span aria-live="polite">{data ? `${results.length} ${results.length === 1 ? 'line' : 'lines'}` : 'Loading routes…'}</span>
+      </div>
+      <p className="route-data-note"><Icon.Info size={14} aria-hidden="true" /> Mapped route information; current service operation is unconfirmed.</p>
+      {!data ? <SkeletonList /> : results.length ? (
+        <ul className="route-results-list">
+          {results.map((group) => <RouteRow key={group.id} group={group} fav={favs.isRouteFav(group.id)} onToggleFav={favs.toggleRoute} />)}
         </ul>
       ) : (
-        <p className="py-8 text-center text-[var(--fg-muted)]">
-          No routes match. Try a route code, a barangay or a landmark.
-        </p>
+        <div className="empty-state" role="status">
+          <span className="empty-state-icon"><Icon.Search size={20} /></span>
+          <h3>No routes found</h3>
+          <p>Try a route code, nearby landmark, or a broader search.</p>
+          {(query || modes.size > 0) && <button type="button" onClick={() => { onQuery(''); onModes(new Set()); }}>Clear search and filters</button>}
+        </div>
       )}
-    </div>
+    </section>
   );
 }
 RouteBrowser.propTypes = {

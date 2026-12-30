@@ -44,6 +44,7 @@ export const Icon = {
   Plan: (p) => <Svg {...p}><path d="M4 19 9 5l6 14 5-14" /></Svg>,
   Building: (p) => <Svg {...p}><path d="M4 21V8l8-5 8 5v13M9 21v-6h6v6M3 21h18" /></Svg>,
   Bookmark: (p) => <Svg {...p}><path d="M6 3h12v18l-6-4-6 4z" /></Svg>,
+  Panel: (p) => <Svg {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16M14 9l3 3-3 3" /></Svg>,
   Signal: (p) => <Svg {...p}><path d="M5 12a7 7 0 0 1 14 0M8.5 12a3.5 3.5 0 0 1 7 0" /><circle cx="12" cy="12" r="1" fill="currentColor" /><path d="M3 3l18 18" /></Svg>,
   Alert: (p) => <Svg {...p}><path d="M12 3 2 20h20zM12 10v4M12 17h.01" /></Svg>,
 };
