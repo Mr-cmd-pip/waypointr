@@ -58,3 +58,15 @@ No matching pre-change MY01 screenshot at the same route, viewport, and zoom exi
 Dataset geometry is unchanged: 154 records; 153 with geometry; 20 records with component separations; 57 separations; 41 over 10 m; one missing ferry shape. This is intentional because no supported road connection or vessel corridor could be proven. Rendering changed from the previous two-stop width interpolation and camera clamp to the zoom stops and fit behavior above. Current map usability is rated **8.5/10** and route visualization **8.5/10**, up from 7.5/10 each in the local design audit. Missing sourced geometry, uncertain service directions, and lack of a live-tile production check keep both below 10.
 
 The MapLibre lazy chunk is approximately **17.4 kB / 5.9 kB gzip**, compared with 16.5 kB / 5.6 kB before this patch. The main JS bundle is ~324.2 kB / 101.8 kB gzip. No Lighthouse or live-provider timing result is available, so runtime performance impact is not quantified.
+
+## Post-deployment live verification (2026-12-30)
+
+Pages run [`52697265726`](https://github.com/Mr-cmd-pip/waypointr/actions/runs/52697265726) deployed `c85466bdd4cce378a9142d258027042206bf0d80`. The public site returned HTTP 200 and its HTML referenced the same JS/CSS hashes as local `dist`. A production-tagged Chromium commuter flow passed **1/1**. The live map integration passed **3/3** in Chromium, Firefox, and WebKit: OpenFreeMap style and vector tile responses succeeded, the map loaded without application/page/console errors, the default map was clear of route lines, selecting 13C rendered its route, and Clear Route restored the clean view.
+
+| Public production screenshot | View |
+|---|---|
+| [Default map](artifacts/screenshots/after/deployment-live-map-default.png) | Clean base map with essential landmarks and markers. |
+| [13C selected](artifacts/screenshots/after/deployment-live-map-selected.png) | Selected route path over the live basemap; not proof of route accuracy. |
+| [Cleared map](artifacts/screenshots/after/deployment-live-map-cleared.png) | Route overlay removed after Clear Route. |
+
+The live check confirms provider loading and route overlay behavior, not that 13C or any other stored geometry is a current official service path. Lighthouse remains unmeasured.

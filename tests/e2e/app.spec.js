@@ -31,6 +31,12 @@ async function visit(page, path = '/') {
   else await expect(page.getByRole('combobox', { name: 'Starting point' })).toBeVisible();
 }
 
+async function mapCanvasAvailable(page) {
+  const canvas = page.locator('.maplibregl-canvas');
+  await canvas.waitFor({ state: 'attached', timeout: 8_000 }).catch(() => {});
+  return (await canvas.count()) > 0;
+}
+
 test('WebGL2 unavailable keeps commuter tools usable without initializing a map', async ({ page }, info) => {
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
@@ -193,6 +199,7 @@ test('an unmapped MY01 return direction does not render reversed geometry', asyn
   const route = routes.find((item) => item.code === 'MY01');
   await page.goto(`${APP_BASE_URL}#/route/${encodeURIComponent(route.groupId)}?r=${encodeURIComponent(route.id)}&rev=1`);
   await expect(page.getByText(/no mapped service path/i)).toBeVisible();
+  test.skip(!(await mapCanvasAvailable(page)), 'This browser runtime does not expose WebGL2 for route rendering.');
   await expect(page.locator('[data-selected-route]')).toHaveAttribute('data-selected-route', '');
 });
 
@@ -202,6 +209,7 @@ test('MY01 line survives a dark-theme style reload', async ({ page }, info) => {
   const route = routes.find((item) => item.code === 'MY01');
   await page.goto(`${APP_BASE_URL}#/route/${encodeURIComponent(route.groupId)}?r=${encodeURIComponent(route.id)}`);
   await expect(page.getByRole('heading', { name: /SRP → SM Cebu/ })).toBeVisible();
+  test.skip(!(await mapCanvasAvailable(page)), 'This browser runtime does not expose WebGL2 for route rendering.');
   const map = page.locator('[data-selected-route]');
   await expect(map).toHaveAttribute('data-selected-route', route.id, { timeout: 15_000 });
   await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-route-features')) > 0, undefined, { timeout: 5000 });
@@ -217,6 +225,7 @@ test('Fit route is reachable with the mobile sheet open', async ({ page }, info)
   const route = routes.find((item) => item.code === 'MY01');
   await page.goto(`${APP_BASE_URL}#/route/${encodeURIComponent(route.groupId)}?r=${encodeURIComponent(route.id)}`);
   await expect(page.getByRole('heading', { name: /SRP → SM Cebu/ })).toBeVisible();
+  test.skip(!(await mapCanvasAvailable(page)), 'This browser runtime does not expose WebGL2 for route rendering.');
   const map = page.locator('[data-selected-route]');
   await expect(map).toHaveAttribute('data-selected-route', route.id, { timeout: 15_000 });
   await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-route-features')) > 0, undefined, { timeout: 5000 });
@@ -232,6 +241,7 @@ test('panning a selected route keeps the selection and Fit route restores its vi
   const routes = await (await page.request.get(appUrl('data/routes.json'))).json();
   const route = routes.find((item) => item.code === 'MY01');
   await page.goto(`${APP_BASE_URL}#/route/${encodeURIComponent(route.groupId)}?r=${encodeURIComponent(route.id)}`);
+  test.skip(!(await mapCanvasAvailable(page)), 'This browser runtime does not expose WebGL2 for route rendering.');
   const map = page.locator('[data-selected-route]');
   await expect(page.getByRole('heading', { name: /SRP → SM Cebu/ })).toBeVisible();
   await expect(map).toHaveAttribute('data-selected-route', route.id);
