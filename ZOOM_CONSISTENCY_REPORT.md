@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-30  
 **Local renderer:** MapLibre GL JS 6.20.x, production Vite build  
-**Production status:** current changes remain local; public site is the baseline build.
+**Production status:** audit commit `eb5410afa258507458cc271528cafb06686167d9` is deployed; production live map smoke passed 6/6.
 
 ## Test approach and evidence
 

@@ -1,7 +1,7 @@
 # WayPointr map rendering audit
 
-**Audit date:** 2026-12-30  
-**Build:** local production preview, not deployed  
+**Audit date:** 2026-12-30
+**Build:** local production preview (the audited commit was subsequently published to GitHub Pages)
 **Rendering fixture:** deterministic MapLibre style with no remote tiles. The fixture isolates geometry and line rendering; it does not validate street labels, provider tiles, or real-world route accuracy.
 
 ## Findings and changes

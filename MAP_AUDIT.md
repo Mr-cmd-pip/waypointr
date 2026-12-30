@@ -1,13 +1,13 @@
 # WayPointr map, geometry and zoom audit
 
-**Audit date:** 2026-12-30  
-**Local starting commit:** `66b508c`  
-**Deployment:** `https://mr-cmd-pip.github.io/waypointr/` (read-only baseline; local changes in this audit are not deployed)  
+**Audit date:** 2026-12-30
+**Local starting commit:** `66b508c`
+**Deployment:** `https://mr-cmd-pip.github.io/waypointr/` (published commit `eb5410afa258507458cc271528cafb06686167d9`; Pages deployment and production live smoke passed)
 **Scope:** MapLibre route rendering, all stored route records, stop-to-route proximity, stable route selection, zoom behavior and browser evidence.
 
 ## Executive summary
 
-The deployed site and local route dataset contain the same 154 route IDs, and the route JSON files had the same SHA-256 (`7ca3d91dc8c99ce43b1225d24022fabeea268c4fc8cacfbac35af69ce76ffb70`). The deployed HTML still references `index-DeaZWUnf.js` / `index-BtpkQYXm.css`; the local production build references `index-qiC9zYVo.js` / `index-aJ0ZdTWo.css`. Production is therefore the old implementation baseline; local rendering changes are intentionally unpushed.
+The initial baseline was the prior deployed build. After the audit, commit `eb5410afa258507458cc271528cafb06686167d9` was published. The live HTML now references `index-qiC9zYVo.js` / `index-aJ0ZdTWo.css`, matching the audited local production build. Deployed and local route data have identical SHA-256 (`7ca3d91dc8c99ce43b1225d24022fabeea268c4fc8cacfbac35af69ce76ffb70`). GitHub Pages deployment passed, and production live-map Playwright passed 6/6.
 
 The audit confirmed structural defects and uncertainty in the route data but did not find reliable source geometry that would justify changing routes or stop coordinates. The most consequential corrections are rendering-side: stop points are deduplicated by exact coordinate only in the render source, selected route lines are no longer painted a second time in the dim directory layer, and route selection hits preserve distinct records even when route codes/labels match.
 
@@ -94,7 +94,7 @@ Lighthouse did not run for this pass. The existing runner imports an undeclared/
 - Mobile actual-map pinch/orientation interaction at all requested viewport widths and the 2560 px wide-screen map render were not exercised in this run.
 - Current post-change Lighthouse scores are unavailable.
 
-The map renderer is in better shape and the web app regression suite is green, but transportation accuracy and performance evidence remain incomplete. This pass is suitable for local review; production readiness is not established. Local edits and screenshots are not deployed.
+The map renderer is in better shape and the web app regression suite is green, but transportation accuracy and performance evidence remain incomplete. The audited renderer is deployed. Production readiness is still not established because transportation geometry and service data remain independently unverified. Screenshots remain local audit artifacts.
 
 ## Deliverables
 
