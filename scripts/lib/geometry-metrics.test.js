@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { componentGapMeters, pointToPolylineMeters, segmentDistanceMeters } from './geometry-metrics.js';
+import { componentGapMeters, disconnectedComponentGaps, pointToPolylineMeters, segmentDistanceMeters } from './geometry-metrics.js';
 
 describe('geographic geometry metrics', () => {
   it('measures nearest point against the interior of a segment in meters', () => {
@@ -15,5 +15,16 @@ describe('geographic geometry metrics', () => {
     const gap = componentGapMeters([[123.9, 10.32], [123.901, 10.32]], [[123.902, 10.32], [123.903, 10.32]]);
     expect(gap).toBeGreaterThan(100);
     expect(gap).toBeLessThan(112);
+  });
+
+  it('uses nearest full-segment distance and is independent of component array ordering', () => {
+    const west = [[123.9, 10.32], [123.901, 10.32]];
+    const east = [[123.902, 10.32], [123.903, 10.32]];
+    const crossing = [[123.9005, 10.319], [123.9005, 10.321]];
+    expect(disconnectedComponentGaps([east, west])).toHaveLength(1);
+    const gaps = disconnectedComponentGaps([west, crossing, east]);
+    expect(gaps).toHaveLength(1); // west and crossing connect; east remains ~167m away
+    expect(gaps[0].meters).toBeGreaterThan(100);
+    expect(gaps[0].meters).toBeLessThan(200);
   });
 });

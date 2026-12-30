@@ -74,3 +74,22 @@ export function componentGapMeters(a, b) {
   return best;
 }
 
+/** Minimum spanning joins needed to connect line components, measured against
+ * complete segments instead of assuming the input array is in route order. */
+export function disconnectedComponentGaps(lines, toleranceMeters = 0.5) {
+  const edges = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    for (let j = i + 1; j < lines.length; j += 1) edges.push({ i, j, meters: componentGapMeters(lines[i], lines[j]) });
+  }
+  const visited = new Set(lines.length ? [0] : []);
+  const gaps = [];
+  while (visited.size < lines.length) {
+    const edge = edges.filter((item) => visited.has(item.i) !== visited.has(item.j)).sort((a, b) => a.meters - b.meters)[0];
+    if (!edge) break;
+    if (edge.meters > toleranceMeters) gaps.push(edge);
+    visited.add(edge.i);
+    visited.add(edge.j);
+  }
+  return gaps;
+}
+

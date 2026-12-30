@@ -6,6 +6,9 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..');
 const routes = JSON.parse(fs.readFileSync(path.join(root, 'public/data/routes.json'), 'utf8'));
 const stops = JSON.parse(fs.readFileSync(path.join(root, 'public/data/stops.json'), 'utf8'));
+const rawPath = path.join(root, 'data/raw/routes.json');
+const rawElements = fs.existsSync(rawPath) ? JSON.parse(fs.readFileSync(rawPath, 'utf8')).elements : [];
+const rawRelations = new Map((rawElements || []).filter((item) => item.type === 'relation').map((item) => [String(item.id), item]));
 const stopById = new Map(stops.map((s) => [s.id, s]));
 const rad = Math.PI / 180;
 const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
@@ -65,11 +68,29 @@ const records = routes.map((r) => {
       visited.add(edge.i); visited.add(edge.j);
     }
   }
+  const networkParent = lines.map((_, i) => i);
+  const findRoot = (i) => networkParent[i] === i ? i : (networkParent[i] = findRoot(networkParent[i]));
+  for (const edge of gaps.filter((item) => item.m <= 0.5)) {
+    const a = findRoot(edge.i); const b = findRoot(edge.j);
+    if (a !== b) networkParent[b] = a;
+  }
+  const connectedNetworks = lines.length ? new Set(networkParent.map((_, i) => findRoot(i))).size : 0;
+  const totalCoordinates = lines.reduce((sum, line) => sum + line.length, 0);
+  const uniqueCoordinates = coordinateCounts.size;
+  const relationId = String(r.id || '').match(/-r(\d+)$/)?.[1];
+  const sourceWayCount = relationId ? rawRelations.get(relationId)?.members?.filter((member) => member.type === 'way').length ?? null : null;
   const stopDistances = (r.stops || []).map((s) => stopById.get(s.stopId)?.coord).filter(Boolean).map((c) => {
     let best = Infinity;
     for (const line of lines) for (let i=1;i<line.length;i++) best = Math.min(best, lineGap([c,c], line.slice(i-1,i+1)));
     return best;
   });
+  const pickupCoordinates = (r.stops || []).map((s) => stopById.get(s.stopId)?.coord).filter((coord) => Array.isArray(coord) && coord.length >= 2);
+  const pickupCoordinateCounts = new Map();
+  for (const coord of pickupCoordinates) {
+    const key = `${coord[0]},${coord[1]}`;
+    pickupCoordinateCounts.set(key, (pickupCoordinateCounts.get(key) || 0) + 1);
+  }
+  const repeatedPickupCoordinates = [...pickupCoordinateCounts.values()].reduce((sum, count) => sum + Math.max(0, count - 1), 0);
   const mode = r.mode || 'unknown';
   let recommended = 'Review route path against source relation';
   let render = lines.length
@@ -80,7 +101,13 @@ const records = routes.map((r) => {
   else if (separations.some((g) => g.m > 10)) recommended = 'Classify each measured separation; do not bridge without sourced geometry';
   else recommended = 'No structural disconnection detected; verify geographic accuracy independently';
   if (!r.reverseMapped && r.direction !== 'both') render += '; reverse direction unconfirmed';
-  return { r, lines, gaps, separations, maxGap: separations.length ? Math.max(...separations.map((g)=>g.m)) : 0, over10: separations.filter((g)=>g.m>10), stopMax: stopDistances.length ? Math.max(...stopDistances) : null, duplicateCoordinates, duplicateSegments, recommended, render };
+  const directionConfidence = r.direction === 'both' && r.stopsSource === 'derived' && r.mode !== 'ferry'
+    ? 'Combined geometry; passenger direction unsupported'
+    : r.reverseMapped ? 'Direction records tagged; passenger operation unverified' : 'Opposite direction not mapped';
+  const endpointConsistency = !lines.length ? 'Not measurable; geometry missing'
+    : r.stopsSource === 'derived' ? 'Derived samples; endpoint semantics unverified'
+      : stopDistances.length ? 'Stops measured against geometry; endpoint meaning requires source review' : 'No stop references to compare';
+  return { r, lines, gaps, separations, maxGap: separations.length ? Math.max(...separations.map((g)=>g.m)) : 0, over10: separations.filter((g)=>g.m>10), stopMax: stopDistances.length ? Math.max(...stopDistances) : null, duplicateCoordinates, duplicateSegments, connectedNetworks, totalCoordinates, uniqueCoordinates, sourceWayCount, pickupCoordinateCount: pickupCoordinates.length, uniquePickupCoordinates: pickupCoordinateCounts.size, repeatedPickupCoordinates, directionConfidence, endpointConsistency, recommended, render };
 });
 const separatedRoutes = records.filter((x)=>x.separations.length);
 const separations = records.reduce((n,x)=>n+x.separations.length,0);
@@ -88,9 +115,9 @@ const over10 = records.reduce((n,x)=>n+x.over10.length,0);
 const missing = records.filter((x)=>!x.lines.length);
 const modern = records.filter((x)=>x.r.mode==='jeep_modern');
 const outPath = path.join(root, 'ROUTE_GEOMETRY_RESULTS.csv');
-const rows = [['Route ID','Route code','Name','Transportation mode','Direction','Geometry components','Detected separations','Separations >10m','Largest gap (m)','Maximum stop-to-route distance (m)','Duplicate coordinates','Duplicate segments','Rendering status','Source verification status','Source URL','Recommended correction'].join(',')];
+const rows = [['Route ID','Route code','Name','Transportation mode','Direction','Source way count','Geometry components','Connected network count (<=0.5m)','Detected separations','Separations >10m','Largest unexplained MST gap (m)','Coordinate count','Unique coordinate count','Duplicate geometry coordinates','Duplicate segments','Pickup/stop coordinate count','Unique pickup/stop coordinates','Repeated pickup/stop coordinates','Maximum stop-to-route distance (m)','Endpoint consistency','Direction confidence','Rendering status','Source verification status','Source URL','Recommended correction'].join(',')];
 for (const x of records) rows.push([
-  x.r.id,x.r.code,x.r.name,x.r.mode,x.r.direction,x.lines.length,x.separations.length,x.over10.length,x.maxGap.toFixed(1),Number.isFinite(x.stopMax) ? x.stopMax.toFixed(1) : '',x.duplicateCoordinates,x.duplicateSegments,x.render,
+  x.r.id,x.r.code,x.r.name,x.r.mode,x.r.direction,x.sourceWayCount ?? '',x.lines.length,x.connectedNetworks,x.separations.length,x.over10.length,x.maxGap.toFixed(1),x.totalCoordinates,x.uniqueCoordinates,x.duplicateCoordinates,x.duplicateSegments,x.pickupCoordinateCount,x.uniquePickupCoordinates,x.repeatedPickupCoordinates,Number.isFinite(x.stopMax) ? x.stopMax.toFixed(1) : '',x.endpointConsistency,x.directionConfidence,x.render,
   x.r.source?.type === 'manual' ? 'documented manual source; independent verification unknown' : 'OSM source; current service/path not independently verified',x.r.source?.url || '',x.recommended,
 ].map(csv).join(','));
 fs.writeFileSync(outPath, `${rows.join('\n')}\n`);

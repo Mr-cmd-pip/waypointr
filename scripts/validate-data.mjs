@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { disconnectedComponentGaps } from './lib/geometry-metrics.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dataDir = path.join(root, 'public/data');
@@ -41,11 +42,10 @@ for (const r of routes) {
     }
     if (jumps.length) { implausibleJumps += jumps.length; add('review', 'geometry-jump', r.id, JSON.stringify(jumps)); }
   }
-  if (lines.length > 1) {
-    for (let i = 1; i < lines.length; i++) {
-      const gap = haversineKm(lines[i - 1].at(-1), lines[i][0]);
-      if (gap > 0.5) { disconnectedLines++; add('review', 'disconnected-geometry', r.id, `Adjacent MultiLineString pieces are ${gap.toFixed(2)} km apart.`); }
-    }
+  const separatedComponents = disconnectedComponentGaps(lines);
+  disconnectedLines += separatedComponents.length;
+  for (const gap of separatedComponents) {
+    add('review', 'disconnected-geometry', r.id, `Nearest component network join is ${gap.meters.toFixed(1)} m between lines ${gap.i} and ${gap.j}; classify before any correction.`);
   }
   for (const ref of r.stops || []) if (!stopById.has(ref.stopId)) { missingRefs++; add('error', 'missing-stop-reference', r.id, ref.stopId); }
   if (r.fare) {
