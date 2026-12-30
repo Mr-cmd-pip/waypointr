@@ -155,6 +155,55 @@ export function stitchWays(ways) {
   return segs;
 }
 
+/**
+ * Re-order PTv1 way members into continuous trails using exact shared OSM
+ * endpoints. This repairs member-list ordering only: it never snaps points or
+ * inserts a connector. Branches are emitted as separate trails sharing their
+ * real junction coordinate; genuinely disconnected ways remain separate.
+ * Every usable input way is consumed exactly once.
+ * @param {LngLat[][]} ways
+ * @returns {LngLat[][]}
+ */
+export function stitchWaysTopologically(ways) {
+  const edges = ways.map((coords, id) => ({ id, coords: coords?.filter(Boolean) || [] }))
+    .filter((edge) => edge.coords.length >= 2);
+  const pointKey = (point) => `${point[0]},${point[1]}`;
+  const incident = new Map();
+  for (const edge of edges) {
+    for (const point of [edge.coords[0], edge.coords.at(-1)]) {
+      const key = pointKey(point);
+      if (!incident.has(key)) incident.set(key, []);
+      incident.get(key).push(edge);
+    }
+  }
+  const used = new Set();
+  const trails = [];
+  const extend = (seed, fromKey) => {
+    const coords = pointKey(seed.coords[0]) === fromKey ? seed.coords.slice() : seed.coords.slice().reverse();
+    used.add(seed.id);
+    while (true) {
+      const endKey = pointKey(coords.at(-1));
+      const next = (incident.get(endKey) || []).find((edge) => !used.has(edge.id));
+      if (!next) break;
+      const oriented = pointKey(next.coords[0]) === endKey ? next.coords : next.coords.slice().reverse();
+      coords.push(...oriented.slice(1));
+      used.add(next.id);
+      // Stop at a real branch; let each branch leave as its own visible trail.
+      if ((incident.get(pointKey(coords.at(-1))) || []).filter((edge) => !used.has(edge.id)).length > 1) break;
+    }
+    return coords;
+  };
+  const starts = edges.filter((edge) => [edge.coords[0], edge.coords.at(-1)]
+    .some((point) => (incident.get(pointKey(point)) || []).length !== 2));
+  for (const edge of [...starts, ...edges]) {
+    if (used.has(edge.id)) continue;
+    const ends = [edge.coords[0], edge.coords.at(-1)];
+    const start = ends.find((point) => (incident.get(pointKey(point)) || []).length !== 2) || ends[0];
+    trails.push(extend(edge, pointKey(start)));
+  }
+  return trails;
+}
+
 /* ------------------------------------------------------------------ */
 /* Relations → routes                                                  */
 /* ------------------------------------------------------------------ */
@@ -399,8 +448,13 @@ export function buildDataset(raw, opts = {}) {
       .map((m) => m.geometry.filter(Boolean).map((p) => [p.lon, p.lat]));
     const rawStops = extractStops(rel, nodes);
     if (!touchesCoverage(t, wayGeoms, rawStops)) continue;
+    const hasV2Roles = rel.members.some((m) => STOP_ROLE.test(m.role));
+    const tagV = Number(t['public_transport:version']);
+    const ptVersion = tagV === 1 || tagV === 2 ? tagV : hasV2Roles ? 2 : rawStops.length ? 1 : null;
 
-    const segsFull = stitchWays(wayGeoms);
+    // PTv1 relations commonly have unordered member ways. Preserve the source
+    // roads but reconstruct continuous geometry from exact endpoint topology.
+    const segsFull = ptVersion === 1 ? stitchWaysTopologically(wayGeoms) : stitchWays(wayGeoms);
     const lengthKm = segsFull.reduce((s, l) => s + lineLength(l), 0) / 1000;
     const { mode, modeSource } = classifyMode(t, lengthKm);
     const segs = segsFull
@@ -411,9 +465,6 @@ export function buildDataset(raw, opts = {}) {
     const id = `osm-r${rel.id}`;
     const lv = lastVerifiedOf(rel);
     const source = { ...osmSource(rel), note: `lastVerified = ${lv.how}` };
-    const hasV2Roles = rel.members.some((m) => STOP_ROLE.test(m.role));
-    const tagV = Number(t['public_transport:version']);
-    const ptVersion = tagV === 1 || tagV === 2 ? tagV : hasV2Roles ? 2 : rawStops.length ? 1 : null;
     const code = extractCode(t);
     let ends = parseEndpoints(t);
     const notes = [];

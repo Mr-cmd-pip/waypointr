@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
 import {
-  classifyMode, extractCode, parseFare, parseEndpoints, stitchWays, extractStops, placeKind, buildDataset,
+  classifyMode, extractCode, parseFare, parseEndpoints, stitchWays, stitchWaysTopologically, extractStops, placeKind, buildDataset,
 } from './transform.js';
 import { inCebu } from './cebu-geofence.js';
 
@@ -63,6 +64,49 @@ describe('stitchWays', () => {
   });
   it('keeps gaps as separate segments (PTv1 unordered)', () => {
     expect(stitchWays([[[0, 0], [1, 0]], [[5, 5], [6, 5]]]).length).toBe(2);
+  });
+});
+
+describe('stitchWaysTopologically', () => {
+  it('reorders and reverses unordered ways using exact shared endpoints', () => {
+    const ways = [[[2, 0], [3, 0]], [[1, 0], [0, 0]], [[2, 0], [1, 0]]];
+    const [line] = stitchWaysTopologically(ways);
+    expect(line).toHaveLength(4);
+    expect(new Set(line.map(([x]) => x))).toEqual(new Set([0, 1, 2, 3]));
+    expect(line.slice(1).every((point, index) => Math.abs(point[0] - line[index][0]) === 1)).toBe(true);
+  });
+  it('retains disconnected components without drawing connectors', () => {
+    const result = stitchWaysTopologically([[[0, 0], [1, 0]], [[5, 5], [6, 5]]]);
+    expect(result).toHaveLength(2);
+    expect(result).toContainEqual([[0, 0], [1, 0]]);
+    expect(result).toContainEqual([[5, 5], [6, 5]]);
+  });
+  it('splits branches into continuous trails sharing only the actual junction', () => {
+    const result = stitchWaysTopologically([
+      [[0, 0], [1, 0]], [[1, 0], [2, 0]], [[1, 0], [1, 1]],
+    ]);
+    expect(result).toHaveLength(2);
+    expect(result.every((line) => line.length >= 2)).toBe(true);
+    const pairs = result.flatMap((line) => line.slice(1).map((point, i) => [line[i], point].map(([x, y]) => `${x},${y}`).sort().join('|')));
+    expect(pairs).toEqual(expect.arrayContaining(['0,0|1,0', '1,0|2,0', '1,0|1,1']));
+  });
+  it('preserves all input edge lengths and coordinate vertices', () => {
+    const ways = [[[0, 0], [0.01, 0], [0.02, 0]], [[0.03, 0], [0.02, 0]]];
+    const result = stitchWaysTopologically(ways);
+    expect(result).toEqual([[[0, 0], [0.01, 0], [0.02, 0], [0.03, 0]]]);
+  });
+});
+
+describe('12L generated dataset regression', () => {
+  const routes = JSON.parse(fs.readFileSync(new URL('../../public/data/routes.json', import.meta.url), 'utf8'));
+  const stops = JSON.parse(fs.readFileSync(new URL('../../public/data/stops.json', import.meta.url), 'utf8'));
+  const route = routes.find((item) => item.id === 'osm-r3169782');
+  it('keeps the corrected combined relation geometry and unique approximate pickup locations', () => {
+    expect(route).toMatchObject({ ptVersion: 1, direction: 'both', stopsSource: 'derived', lengthKm: 14.2 });
+    expect(route.geometry).toHaveLength(7);
+    const coords = route.stops.map((item) => stops.find((stop) => stop.id === item.stopId).coord.join(','));
+    expect(route.stops).toHaveLength(43);
+    expect(new Set(coords).size).toBe(39);
   });
 });
 

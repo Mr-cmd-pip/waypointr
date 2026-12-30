@@ -17,7 +17,7 @@ export function RouteRow({ group, fav, onToggleFav }) {
       <a href={href('route', group.id)} className="route-result-link">
         <span className="route-result-plate"><ModeBadge mode={route.mode} code={route.code} size="lg" /></span>
         <span className="route-result-copy">
-          <span className="route-result-title"><span className="route-result-place">{from}</span>{to && <><span aria-hidden="true" className="route-result-arrow">→</span><span className="route-result-place">{to}</span></>}</span>
+          <span className="route-result-title"><span className="route-result-place">{from}</span>{to && <><span aria-hidden="true" className="route-result-arrow">{route.direction === 'both' ? '/' : '→'}</span><span className="route-result-place">{to}</span></>}</span>
           <span className="route-result-meta">
             <span>{MODE_META[route.mode].label}</span>
             {route.operator && <><span aria-hidden="true">·</span><span className="truncate">{route.operator}</span></>}

@@ -301,6 +301,7 @@ export default function MapView(props) {
     const hl = props.highlight;
     el.current?.setAttribute('data-selected-route', hl?.route.id || '');
     el.current?.setAttribute('data-selected-route-components', String(hl?.route.geometry.length || 0));
+    el.current?.setAttribute('data-selected-route-directional', String(!!hl && hl.route.direction !== 'both'));
     el.current?.setAttribute('data-selected-stop-count', String(hl?.stops.length || 0));
     const stopFeatures = uniqueStopFeatures(hl?.stops);
     el.current?.setAttribute('data-selected-stop-marker-count', String(stopFeatures.length));
@@ -397,6 +398,16 @@ export default function MapView(props) {
     if (!map || !props.focus) return;
     map.easeTo({ center: props.focus.coord, zoom: Math.max(map.getZoom(), 15.5), padding: pad(props.padding), duration: reduceMotion() ? 0 : 500 });
   }, [props.focus?.key]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const source = map.getSource('focus-stop');
+    source?.setData(props.focus ? {
+      type: 'FeatureCollection',
+      features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: props.focus.coord }, properties: {} }],
+    } : EMPTY);
+  }, [ready, props.focus?.key]);
 
   return (
     <div className="relative h-full w-full">
@@ -534,7 +545,7 @@ function addLayers(map) {
   const casing = resolve(bg);
   const font = ['Noto Sans Regular'];
   const hasGlyphs = !!map.getStyle().glyphs; // the offline fallback style has none
-  for (const id of ['routes', 'hl', 'hl-stops', 'plan', 'plan-points', 'vehicles']) map.addSource(id, { type: 'geojson', data: EMPTY, tolerance: 0.2, maxzoom: 19, buffer: 128 });
+  for (const id of ['routes', 'hl', 'hl-stops', 'focus-stop', 'plan', 'plan-points', 'vehicles']) map.addSource(id, { type: 'geojson', data: EMPTY, tolerance: 0.2, maxzoom: 19, buffer: 128 });
   const w = (stops) => ['interpolate', ['linear'], ['zoom'], ...stops.flat()];
   const selectedWidth = w([[6, 2.6], [8, 3], [11, 4], [14, 5], [16, 6], [19, 7.6]]);
   const casingWidth = w([[6, 5.5], [8, 6], [11, 7], [14, 8], [16, 9], [19, 10.5]]);
@@ -549,7 +560,7 @@ function addLayers(map) {
   map.addLayer({ id: 'hl-casing', type: 'line', source: 'hl', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': casing, 'line-width': casingWidth } });
   map.addLayer({ id: 'hl-line', type: 'line', source: 'hl', filter: ['!=', ['get', 'mode'], 'ferry'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': selectedWidth } });
   map.addLayer({ id: 'hl-ferry', type: 'line', source: 'hl', filter: ['==', ['get', 'mode'], 'ferry'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': selectedFerryWidth, 'line-dasharray': [2, 1.5] } });
-  if (hasGlyphs) map.addLayer({ id: 'hl-arrows', type: 'symbol', source: 'hl', layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 6, 190, 12, 145, 16, 105, 19, 82], 'text-field': '›', 'text-font': font, 'text-size': w([[6, 13], [12, 17], [16, 21], [19, 24]]), 'text-keep-upright': false, 'text-allow-overlap': true }, paint: { 'text-halo-color': casing, 'text-halo-width': 1.5 } });
+  if (hasGlyphs) map.addLayer({ id: 'hl-arrows', type: 'symbol', source: 'hl', filter: ['==', ['get', 'directional'], true], layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 6, 190, 12, 145, 16, 105, 19, 82], 'text-field': '›', 'text-font': font, 'text-size': w([[6, 13], [12, 17], [16, 21], [19, 24]]), 'text-keep-upright': false, 'text-allow-overlap': true }, paint: { 'text-halo-color': casing, 'text-halo-width': 1.5 } });
   // Render boarding points as collision-aware symbols. Circle layers draw every
   // point even when many derived pickups share a few screen pixels (notably 12L).
   // Symbol placement keeps their source coordinates exact while decluttering.
@@ -598,6 +609,13 @@ function addLayers(map) {
     'circle-stroke-color': resolve('var(--fg)'),
   } });
   if (hasGlyphs) map.addLayer({ id: 'hl-stop-labels', type: 'symbol', source: 'hl-stops', minzoom: 13, filter: ['all', ['!', ['get', 'derived']], ['!=', ['get', 'name'], '']], layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': w([[13, 10], [16, 12], [19, 14]]), 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true }, paint: { 'text-opacity': w([[13, 0.35], [14, 0.8], [15, 1]]), 'text-color': resolve('var(--fg)'), 'text-halo-color': casing, 'text-halo-width': 1.5 } });
+
+  map.addLayer({ id: 'focus-stop-marker', type: 'circle', source: 'focus-stop', paint: {
+    'circle-radius': w([[6, 6], [12, 8], [16, 10], [19, 12]]),
+    'circle-color': '#f2b705',
+    'circle-stroke-color': '#172033',
+    'circle-stroke-width': 3,
+  } });
 
   map.addLayer({ id: 'plan-casing', type: 'line', source: 'plan', filter: ['==', ['get', 'kind'], 'ride'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': casing, 'line-width': casingWidth } });
   map.addLayer({ id: 'plan-ride', type: 'line', source: 'plan', filter: ['all', ['==', ['get', 'kind'], 'ride'], ['!=', ['get', 'mode'], 'ferry']], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': selectedWidth } });

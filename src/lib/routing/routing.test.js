@@ -37,10 +37,10 @@ describe('graph', () => {
   it('does not add a reverse pattern when the opposite direction is mapped separately', () => {
     expect(g.patterns.filter((p) => p.routeId === 'a').length).toBe(1);
   });
-  it('adds reverse patterns for bidirectional (PTv1) and unmapped-return routes', () => {
-    const g2 = buildGraph([route('v1', ['a1', 'a2'], { direction: 'both', ptVersion: 1 }), route('ow', ['b1', 'b2'], { reverseMapped: false })], stops);
+  it('does not infer PTv1 passenger directions but keeps explicitly unmapped returns assumed', () => {
+    const g2 = buildGraph([route('v1', ['a1', 'a2'], { direction: 'both', ptVersion: 1, stopsSource: 'derived' }), route('ow', ['b1', 'b2'], { reverseMapped: false })], stops);
     const pats = g2.patterns.map((p) => [p.routeId, p.reversed, p.assumed]);
-    expect(pats).toEqual([['v1', false, false], ['v1', true, false], ['ow', false, false], ['ow', true, true]]);
+    expect(pats).toEqual([['ow', false, false], ['ow', true, true]]);
   });
 
   it('does not make geometry-sampled bus points available for boarding', () => {
@@ -91,6 +91,13 @@ describe('real dataset routing regression', () => {
     const candidates = planTrip(buildGraph(routes, transitStops), ambiguousColon, destination);
     expect(candidates.flatMap((o) => o.legs).filter((l) => l.type === 'ride').map((l) => l.routeId))
       .not.toContain('osm-r15029535');
+  });
+
+  it('does not treat unsequenced PTv1 sampled route locations as confirmed ride patterns', () => {
+    const graph = buildGraph(routes, transitStops);
+    const unsequenced = routes.filter((route) => route.ptVersion === 1 && route.direction === 'both' && route.stopsSource === 'derived');
+    expect(unsequenced.map((route) => route.id)).toContain('osm-r3169782');
+    expect(graph.patterns.some((pattern) => unsequenced.some((route) => route.id === pattern.routeId))).toBe(false);
   });
 });
 

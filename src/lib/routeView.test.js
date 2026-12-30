@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { directionVariants, resolveVariant, sliceLine, legLine, legPieces } from './routeView.js';
+import { directionVariants, resolveVariant, orderedStops, sliceLine, legLine, legPieces } from './routeView.js';
 import { haversine } from './geo.js';
 
 const stopById = new Map([
@@ -15,6 +15,14 @@ describe('directionVariants', () => {
       ['outbound', 'Colon', 'Talamban', 'same-relation'],
       ['inbound', 'Talamban', 'Colon', 'same-relation'],
     ]);
+  });
+  it('treats unsequenced PTv1 geometry as a combined overview, never a synthetic reverse', () => {
+    const route = { ...base, id: '12l', direction: 'both', reverseMapped: true, ptVersion: 1, stopsSource: 'derived' };
+    const variants = directionVariants([route], stopById);
+    expect(variants).toHaveLength(1);
+    expect(variants[0]).toMatchObject({ key: '12l', label: 'combined', status: 'combined', reversed: false });
+    expect(resolveVariant(variants, '12l~rev')).toMatchObject({ key: '12l', reversed: false, status: 'combined' });
+    expect(orderedStops(route, false, stopById).map((item) => item.stopId)).toEqual(['c', 't']);
   });
   it('unmapped returns are flagged', () => {
     const v = directionVariants([{ ...base, id: 'r', direction: 'outbound', reverseMapped: false }], stopById);

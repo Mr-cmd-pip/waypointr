@@ -132,7 +132,7 @@ export function PlaceDetail({ data, place, favs }) {
           <ul className="space-y-3 text-sm">
             {ferryRoutes.map((r) => (
               <li key={r.id} className="rounded-xl border border-[var(--border)] p-3">
-                <p className="font-medium">{r.from && r.to ? `${r.from} → ${r.to}` : r.name}</p>
+                <p className="font-medium">{r.from && r.to ? `${r.from} ${r.direction === 'both' ? '/' : '→'} ${r.to}` : r.name}</p>
                 <p className="text-[var(--fg-muted)]">{r.operator || 'Operator unverified'}</p>
                 <p className="mt-1"><ScheduleText schedule={r.schedule} /></p>
               </li>

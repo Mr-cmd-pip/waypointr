@@ -12,9 +12,11 @@
  *  - alight: ride → foot   (cost 0)
  *  - local:  foot → foot   port ↔ land stop by unmapped local transport (see linkPorts)
  *
- * A *pattern* is one travel direction of a route. Bidirectional (PTv1)
- * relations yield two patterns. One-way relations whose return is not mapped
- * also yield a reverse pattern, flagged `assumed` and penalised.
+ * A *pattern* is one travel direction of a route. Explicitly directional
+ * relations yield their mapped pattern. One-way relations whose return is not
+ * mapped also yield a reverse pattern, flagged `assumed` and penalised. A
+ * PTv1 relation marked both with only derived stops is excluded: legacy member
+ * order and sampled points do not establish passenger direction or sequence.
  *
  * @typedef {import('../../data/schema.js').Route} Route
  * @typedef {import('../../data/schema.js').Stop} Stop
@@ -74,6 +76,7 @@ export function buildGraph(routes, stops, options = {}) {
   const patterns = [];
   for (const r of routes) {
     if (!boardable(r)) continue;
+    if (r.ptVersion === 1 && r.direction === 'both' && r.stopsSource === 'derived') continue;
     // Geometry-sampled points are not passenger stops on buses. Ferry geometry
     // may use derived terminal landings, but never intermediate samples. Without
     // this gate a long-distance bus passing a location can appear locally

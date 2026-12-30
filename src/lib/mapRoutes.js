@@ -9,6 +9,7 @@ export function mapRouteProperties(route) {
     from: route.from || '',
     to: route.to || '',
     direction: route.direction || '',
+    directional: route.direction !== 'both',
     operator: route.operator || '',
   };
 }

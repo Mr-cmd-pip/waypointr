@@ -66,10 +66,16 @@ const STOPS_PREVIEW = 24;
  */
 export default function RouteDetail({ data, group, variants, variant, onFocus, favs }) {
   const [showAll, setShowAll] = useState(false);
+  const [focusedStop, setFocusedStop] = useState(null);
   const r = variant.route;
-  const stops = orderedStops(r, variant.reversed, data.stopById);
+  const sequencedStops = orderedStops(r, variant.reversed, data.stopById);
+  const stops = variant.status === 'combined'
+    ? [...new Map(sequencedStops.map((item) => [`${item.stop.coord[0]},${item.stop.coord[1]}`, item])).values()]
+    : sequencedStops;
   const visible = showAll ? stops : stops.slice(0, STOPS_PREVIEW);
-  const title = variant.from && variant.to ? `${variant.from} → ${variant.to}` : r.name;
+  const title = variant.status === 'combined'
+    ? [r.from, r.to].filter(Boolean).join(' / ') || r.name
+    : variant.from && variant.to ? `${variant.from} → ${variant.to}` : r.name;
   const fav = favs.isRouteFav(group.id);
   const tabText = (v) => (v.from && v.to ? `${v.from} → ${v.to}` : v.reversed ? 'Reverse direction' : 'As mapped');
   const texts = variants.map(tabText);
@@ -99,8 +105,8 @@ export default function RouteDetail({ data, group, variants, variant, onFocus, f
         </div>
       </PanelHeader>
 
-      {/* Direction toggle */}
-      <nav aria-label="Direction" className="grid gap-1 rounded-xl bg-[var(--bg-muted)] p-1" style={{ gridTemplateColumns: `repeat(${Math.min(variants.length, 2)}, minmax(0,1fr))` }}>
+      {/* Direction toggle only appears when data actually contains distinct variants. */}
+      {variants.length > 1 && <nav aria-label="Direction" className="grid gap-1 rounded-xl bg-[var(--bg-muted)] p-1" style={{ gridTemplateColumns: `repeat(${Math.min(variants.length, 2)}, minmax(0,1fr))` }}>
         {variants.map((v) => {
           const on = v.key === variant.key;
           return (
@@ -116,11 +122,16 @@ export default function RouteDetail({ data, group, variants, variant, onFocus, f
             </a>
           );
         })}
-      </nav>
+      </nav>}
       {variant.status === 'unmapped' && (
         <p role="note" className="mt-2 flex gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
           <Icon.Alert size={18} className="text-amber-600 dark:text-amber-400" />
           This direction has no mapped service path. The listed stops are only reversed reference stops; service, street path, and boarding availability are unverified.
+        </p>
+      )}
+      {variant.status === 'combined' && (
+        <p role="note" className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-[var(--fg-muted)]">
+          Combined OSM route overview. The relation has no mapped passenger stops or independent outbound and return sequences. Pickup locations are approximate samples; direction-specific boarding points and distance are unverified.
         </p>
       )}
       {variant.status === 'same-relation' && (
@@ -136,24 +147,33 @@ export default function RouteDetail({ data, group, variants, variant, onFocus, f
         <dt className="text-[var(--fg-muted)]">Operator</dt>
         <dd>{r.operator || <Unverified />}</dd>
         <dt className="text-[var(--fg-muted)]">Fare</dt>
-        <dd><FareText fare={r.fare} discounts={data.meta.discounts} /></dd>
+        <dd>{variant.status === 'combined' && r.fare?.formula ? <>
+          <span>Estimated rule: {peso(r.fare.formula.base)} base; distance fare applies</span>
+          <details className="mt-1 text-sm text-[var(--fg-muted)]">
+            <summary className="min-h-9 cursor-pointer font-medium text-[var(--focus)]">Fare rule and sources</summary>
+            <FareText fare={r.fare} discounts={data.meta.discounts} />
+          </details>
+        </> : <FareText fare={r.fare} discounts={data.meta.discounts} />}</dd>
         <dt className="text-[var(--fg-muted)]">Schedule</dt>
         <dd><ScheduleText schedule={r.schedule} manual={r.source.type === 'manual'} /></dd>
-        <dt className="text-[var(--fg-muted)]">Length</dt>
-        <dd>{r.lengthKm ? `${r.lengthKm} km` : <Unverified />}</dd>
+        <dt className="text-[var(--fg-muted)]">{variant.status === 'combined' ? 'Mapped geometry' : 'Length'}</dt>
+        <dd>{r.lengthKm ? `${r.lengthKm} km${variant.status === 'combined' ? ' across the relation; per-direction distance unavailable' : ''}` : <Unverified />}</dd>
       </dl>
 
       <div className="mt-5"><LiveStatus routeId={r.id} /></div>
 
-      <Section title={`Stops (${stops.length})`} aside={r.stopsSource !== 'osm' && <Unverified>{r.stopsSource === 'mixed' ? 'Partly derived' : 'Derived'}</Unverified>}>
+      <Section title={variant.status === 'combined' ? `Approximate pickup locations (${stops.length} unique)` : `Stops (${stops.length})`} aside={r.stopsSource !== 'osm' && <Unverified>{r.stopsSource === 'mixed' ? 'Partly derived' : 'Derived'}</Unverified>}>
+        {variant.status === 'combined' && <p className="mb-2 text-sm text-[var(--fg-muted)]">{sequencedStops.length} sampled entries at {stops.length} unique coordinates. These are not confirmed stops and are not shown in travel order.</p>}
         <ol className="relative ml-2 border-l-2 border-[var(--border)]">
           {visible.map((s, i) => {
             const derived = s.stop.derived;
+            const stopKey = `${s.stop.coord[0]},${s.stop.coord[1]}`;
+            const selected = focusedStop === stopKey;
             const label = s.stop.name ? (derived ? `Pick-up point ${s.stop.name}` : s.stop.name) : derived ? 'Pick-up point' : 'Unnamed stop';
             return (
               <li key={`${s.stopId}-${i}`} className="relative">
-                <span aria-hidden className={`absolute top-1/2 -left-[7px] size-3 -translate-y-1/2 rounded-full border-2 bg-[var(--bg)] ${derived ? 'border-dashed border-[var(--fg-muted)]' : 'border-[var(--fg)]'}`} />
-                <button type="button" onClick={() => onFocus(s.stop.coord)} className="flex min-h-11 w-full items-center gap-2 rounded-lg py-1.5 pr-2 pl-5 text-left hover:bg-[var(--bg-subtle)]">
+                <span aria-hidden className={`absolute top-1/2 -left-[7px] size-3 -translate-y-1/2 rounded-full border-2 bg-[var(--bg)] ${selected ? 'border-[var(--accent)] bg-[var(--accent)]' : derived ? 'border-dashed border-[var(--fg-muted)]' : 'border-[var(--fg)]'}`} />
+                <button type="button" aria-pressed={selected} onClick={() => { setFocusedStop(stopKey); onFocus(s.stop.coord); }} className={`flex min-h-11 w-full items-center gap-2 rounded-lg py-1.5 pr-2 pl-5 text-left hover:bg-[var(--bg-subtle)] ${selected ? 'bg-[var(--bg-subtle)] font-semibold' : ''}`}>
                   <span className={derived ? 'text-[var(--fg-muted)]' : ''}>{label}</span>
                   {derived && <span className="ml-auto shrink-0 text-xs text-[var(--fg-muted)]">unofficial</span>}
                 </button>

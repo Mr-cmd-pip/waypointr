@@ -12,10 +12,10 @@ import { CEBU_CITY_CENTER } from '../data/schema.js';
  * @property {string} key          `${routeId}` or `${routeId}~rev`
  * @property {Route} route
  * @property {boolean} reversed    Showing the relation in reverse order.
- * @property {'outbound'|'inbound'} label  Relative to Cebu City centre.
+ * @property {'outbound'|'inbound'|'combined'} label
  * @property {string|null} from
  * @property {string|null} to
- * @property {'mapped'|'same-relation'|'unmapped'} status
+ * @property {'mapped'|'same-relation'|'unmapped'|'combined'} status
  */
 
 /**
@@ -28,6 +28,12 @@ export function directionVariants(routes, stopById) {
   /** @type {Variant[]} */
   const out = [];
   for (const r of routes) {
+    // A PTv1 relation with no mapped stop sequence is one combined map record,
+    // not evidence for two passenger directions. Do not manufacture a reverse.
+    if (r.ptVersion === 1 && r.direction === 'both' && r.stopsSource === 'derived') {
+      out.push({ ...variant(r, false, 'combined', stopById), label: 'combined', from: r.from, to: r.to });
+      continue;
+    }
     const fwd = variant(r, false, r.direction === 'both' ? 'same-relation' : 'mapped', stopById);
     if (r.direction !== 'both') fwd.label = r.direction; // pair-aware label from the dataset
     out.push(fwd);

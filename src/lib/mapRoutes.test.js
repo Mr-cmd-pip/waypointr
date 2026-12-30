@@ -19,6 +19,10 @@ describe('map route selection', () => {
       id: 'r1', label: 'F1', from: 'Cebu', to: 'Tagbilaran', direction: 'outbound', operator: 'OceanJet',
     });
   });
+  it('does not claim a traversal direction for a combined PTv1 route', () => {
+    expect(mapRouteProperties({ id: '12l', name: 'Jeepney 12L', mode: 'jeep_traditional', direction: 'both' })).toMatchObject({ direction: 'both', directional: false });
+    expect(mapRouteProperties({ id: '12l-out', name: '12L outbound', mode: 'jeep_traditional', direction: 'outbound' }).directional).toBe(true);
+  });
 
   it('collapses exact duplicate stop coordinates and prefers a verified stop record', () => {
     const features = uniqueStopFeatures([
