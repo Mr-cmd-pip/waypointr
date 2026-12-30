@@ -55,9 +55,9 @@ No matching pre-change MY01 screenshot at the same route, viewport, and zoom exi
 
 ## Before / after and limits
 
-Dataset geometry is unchanged: 154 records; 153 with geometry; 20 records with component separations; 57 separations; 41 over 10 m; one missing ferry shape. This is intentional because no supported road connection or vessel corridor could be proven. Rendering changed from the previous two-stop width interpolation and camera clamp to the zoom stops and fit behavior above. Current map usability is rated **8.5/10** and route visualization **8.5/10**, up from 7.5/10 each in the local design audit. Missing sourced geometry, uncertain service directions, and lack of a live-tile production check keep both below 10.
+Dataset geometry is unchanged: 154 records; 153 with geometry; 20 records with component separations; 57 separations; 41 over 10 m; one missing ferry shape. No supported road connection or vessel corridor could be proven. Rendering changed from the previous two-stop width interpolation and camera clamp to the zoom stops and fit behavior above. Current map usability is rated **8.5/10** and route visualization **8.5/10**, up from 7.5/10 each in the local design audit. Missing sourced geometry, uncertain service directions, and the lack of a matching pre-change screenshot keep both below 10.
 
-The MapLibre lazy chunk is approximately **17.4 kB / 5.9 kB gzip**, compared with 16.5 kB / 5.6 kB before this patch. The main JS bundle is ~324.2 kB / 101.8 kB gzip. No Lighthouse or live-provider timing result is available, so runtime performance impact is not quantified.
+The MapLibre lazy chunk is approximately **17.4 kB / 5.9 kB gzip**, compared with 16.5 kB / 5.6 kB before this patch. The main JS bundle is ~324.2 kB / 101.8 kB gzip. A later live-provider test passed, but provider timing was not measured. CI Lighthouse scored **71 performance, 100 accessibility, 100 best practices, and 92 SEO** on both mobile and desktop; performance remains below target.
 
 ## Post-deployment live verification (2026-12-30)
 
@@ -69,4 +69,4 @@ Pages run [`52697265726`](https://github.com/Mr-cmd-pip/waypointr/actions/runs/5
 | [13C selected](artifacts/screenshots/after/deployment-live-map-selected.png) | Selected route path over the live basemap; not proof of route accuracy. |
 | [Cleared map](artifacts/screenshots/after/deployment-live-map-cleared.png) | Route overlay removed after Clear Route. |
 
-The live check confirms provider loading and route overlay behavior, not that 13C or any other stored geometry is a current official service path. Lighthouse remains unmeasured.
+The live check confirms provider loading and route overlay behavior, not that 13C or any other stored geometry is a current official service path. See the Lighthouse scores above.
