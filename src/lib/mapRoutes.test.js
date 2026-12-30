@@ -14,6 +14,16 @@ describe('map route selection', () => {
     expect(hits.map((route) => route.direction).filter(Boolean)).toContain('inbound');
   });
 
+  it('retains every stable route identity when more than twelve variants share one corridor', () => {
+    const hits = uniqueMapRouteHits(Array.from({ length: 21 }, (_, index) => ({
+      id: `route-${index}`, code: index < 3 ? '04D' : '03A', mode: 'jeep_traditional',
+      name: `variant-${index}`, from: 'Origin', to: 'Destination', direction: index % 2 ? 'inbound' : 'outbound',
+    })));
+    expect(hits).toHaveLength(21);
+    expect(new Set(hits.map((item) => item.id)).size).toBe(21);
+    expect(hits.some((item) => item.name === 'variant-20')).toBe(true);
+  });
+
   it('includes origin, destination, direction and operator in feature properties', () => {
     expect(mapRouteProperties({ id: 'r1', mode: 'ferry', code: 'F1', name: 'Pier to Tagbilaran', from: 'Cebu', to: 'Tagbilaran', direction: 'outbound', operator: 'OceanJet', geometry: [] })).toMatchObject({
       id: 'r1', label: 'F1', from: 'Cebu', to: 'Tagbilaran', direction: 'outbound', operator: 'OceanJet',

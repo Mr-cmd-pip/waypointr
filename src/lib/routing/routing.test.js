@@ -43,6 +43,13 @@ describe('graph', () => {
     expect(pats).toEqual([['ow', false, false], ['ow', true, true]]);
   });
 
+  it('excludes unsequenced non-ferry combined routes even when protocol metadata is absent', () => {
+    for (const id of ['22I', '21D-odd', '21D-even']) {
+      const graph = buildGraph([route(id, ['a1', 'a2'], { direction: 'both', ptVersion: null, stopsSource: 'derived' })], stops);
+      expect(graph.patterns).toEqual([]);
+    }
+  });
+
   it('does not make geometry-sampled bus points available for boarding', () => {
     const coach = route('coach', ['a1', 'a2', 'a3'], {
       mode: 'provincial_bus',
@@ -96,8 +103,16 @@ describe('real dataset routing regression', () => {
   it('does not treat unsequenced PTv1 sampled route locations as confirmed ride patterns', () => {
     const graph = buildGraph(routes, transitStops);
     const unsequenced = routes.filter((route) => route.ptVersion === 1 && route.direction === 'both' && route.stopsSource === 'derived');
-    expect(unsequenced.map((route) => route.id)).toContain('osm-r3169782');
+    expect(unsequenced.map((route) => route.code)).toEqual(expect.arrayContaining(['12L', '17B', '12G', '17C', '17D']));
     expect(graph.patterns.some((pattern) => unsequenced.some((route) => route.id === pattern.routeId))).toBe(false);
+  });
+
+  it('does not use legacy combined 22I or 21D derived samples as directional passenger patterns', () => {
+    const graph = buildGraph(routes, transitStops);
+    const combined = routes.filter((route) => ['22I', '21D odd', '21D even'].includes(route.code));
+    expect(combined).toHaveLength(3);
+    expect(combined.every((route) => route.direction === 'both' && route.stopsSource === 'derived')).toBe(true);
+    expect(graph.patterns.some((pattern) => combined.some((route) => route.id === pattern.routeId))).toBe(false);
   });
 });
 

@@ -8,7 +8,7 @@ import { FilterChip, ModeBadge, SkeletonList, StarButton } from './ui.jsx';
 import { peso } from '../lib/format.js';
 
 /** One signboard-inspired, scannable route result. */
-export function RouteRow({ group, fav, onToggleFav }) {
+export function RouteRow({ group, fav, onToggleFav, showVariant = false }) {
   const route = group.primary;
   const from = route.from || route.name;
   const to = route.to || '';
@@ -22,6 +22,7 @@ export function RouteRow({ group, fav, onToggleFav }) {
             <span>{MODE_META[route.mode].label}</span>
             {route.operator && <><span aria-hidden="true">·</span><span className="truncate">{route.operator}</span></>}
           </span>
+          {showVariant && <span className="route-result-variant" title={route.name}>{route.name}</span>}
           <span className="route-result-data">
             {route.fare?.amount != null
               ? <span>{peso(route.fare.amount)} <span className="text-[var(--fg-muted)]">estimated</span></span>
@@ -35,11 +36,19 @@ export function RouteRow({ group, fav, onToggleFav }) {
     </li>
   );
 }
-RouteRow.propTypes = { group: PropTypes.object.isRequired, fav: PropTypes.bool, onToggleFav: PropTypes.func };
+RouteRow.propTypes = { group: PropTypes.object.isRequired, fav: PropTypes.bool, onToggleFav: PropTypes.func, showVariant: PropTypes.bool };
 
 /** Searchable and filterable Cebu route directory. */
 export default function RouteBrowser({ data, query, modes, onQuery, onModes, favs }) {
   const results = useMemo(() => (data ? filterGroups(data.groups, query, modes) : []), [data, query, modes]);
+  const duplicateCodes = useMemo(() => {
+    const counts = new Map();
+    for (const group of data?.groups || []) {
+      const code = group.primary?.code?.toLocaleLowerCase();
+      if (code) counts.set(code, (counts.get(code) || 0) + 1);
+    }
+    return new Set([...counts].filter(([, count]) => count > 1).map(([code]) => code));
+  }, [data]);
   const toggle = (mode) => {
     const next = new Set(modes);
     next.has(mode) ? next.delete(mode) : next.add(mode);
@@ -84,7 +93,7 @@ export default function RouteBrowser({ data, query, modes, onQuery, onModes, fav
       <p className="route-data-note"><Icon.Info size={14} aria-hidden="true" /> Mapped route information; current service operation is unconfirmed.</p>
       {!data ? <SkeletonList /> : results.length ? (
         <ul className="route-results-list">
-          {results.map((group) => <RouteRow key={group.id} group={group} fav={favs.isRouteFav(group.id)} onToggleFav={favs.toggleRoute} />)}
+          {results.map((group) => <RouteRow key={group.id} group={group} fav={favs.isRouteFav(group.id)} onToggleFav={favs.toggleRoute} showVariant={duplicateCodes.has(group.primary?.code?.toLocaleLowerCase())} />)}
         </ul>
       ) : (
         <div className="empty-state" role="status">

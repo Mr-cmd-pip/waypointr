@@ -28,9 +28,10 @@ export function directionVariants(routes, stopById) {
   /** @type {Variant[]} */
   const out = [];
   for (const r of routes) {
-    // A PTv1 relation with no mapped stop sequence is one combined map record,
-    // not evidence for two passenger directions. Do not manufacture a reverse.
-    if (r.ptVersion === 1 && r.direction === 'both' && r.stopsSource === 'derived') {
+    // An unsequenced route represented by generated sample points is a combined
+    // geographic overview, not evidence for two passenger directions. PTv1 is
+    // the common case, but legacy records can lack a protocol version too.
+    if (r.direction === 'both' && r.stopsSource === 'derived' && r.mode !== 'ferry') {
       out.push({ ...variant(r, false, 'combined', stopById), label: 'combined', from: r.from, to: r.to });
       continue;
     }

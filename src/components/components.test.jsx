@@ -140,4 +140,14 @@ describe('RouteBrowser', () => {
     expect(screen.getByRole('button', { name: 'Modern jeepney' }).hasAttribute('disabled')).toBe(true);
     expect(screen.getByRole('button', { name: 'Modern jeepney' }).getAttribute('title')).toMatch(/current dataset/);
   });
+
+  it('shows distinguishing source names for separate route groups with the same code', () => {
+    const first = route('04D-a', '04D', 'jeep_traditional', { name: '04D via Escario and Jones' });
+    const second = route('04D-b', '04D', 'jeep_traditional', { name: '04D via Ramos' });
+    const duplicateGroups = [first, second].map((item) => ({ id: item.groupId, routes: [item], primary: item, searchText: norm(item.name) }));
+    render(<RouteBrowser data={{ groups: duplicateGroups, routes: [first, second] }} query="" modes={new Set()} onQuery={() => {}} onModes={() => {}} favs={favs} />);
+    expect(screen.getByText('04D via Escario and Jones')).toBeTruthy();
+    expect(screen.getByText('04D via Ramos')).toBeTruthy();
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+  });
 });

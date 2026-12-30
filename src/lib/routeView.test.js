@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { directionVariants, resolveVariant, orderedStops, sliceLine, legLine, legPieces } from './routeView.js';
 import { haversine } from './geo.js';
+import fs from 'node:fs';
 
 const stopById = new Map([
   ['c', { id: 'c', coord: [123.9019, 10.2929] }], // city centre
@@ -23,6 +24,22 @@ describe('directionVariants', () => {
     expect(variants[0]).toMatchObject({ key: '12l', label: 'combined', status: 'combined', reversed: false });
     expect(resolveVariant(variants, '12l~rev')).toMatchObject({ key: '12l', reversed: false, status: 'combined' });
     expect(orderedStops(route, false, stopById).map((item) => item.stopId)).toEqual(['c', 't']);
+  });
+  it('does not synthesize directions for unsequenced legacy combined jeepney relations', () => {
+    for (const id of ['22I', '21D-odd', '21D-even']) {
+      const [variant] = directionVariants([{ ...base, id, direction: 'both', ptVersion: null, mode: 'jeep_traditional', stopsSource: 'derived' }], stopById);
+      expect(variant).toMatchObject({ key: id, label: 'combined', status: 'combined', reversed: false });
+    }
+  });
+  it('keeps 12L, 17B, 12G, 17C and 17D as combined overviews from their current data', () => {
+    const routes = JSON.parse(fs.readFileSync(new URL('../../public/data/routes.json', import.meta.url), 'utf8'));
+    const stops = JSON.parse(fs.readFileSync(new URL('../../public/data/stops.json', import.meta.url), 'utf8'));
+    const byId = new Map(stops.map((stop) => [stop.id, stop]));
+    for (const code of ['12L', '17B', '12G', '17C', '17D']) {
+      const route = routes.find((item) => item.code === code);
+      expect(route, `${code} route fixture exists`).toBeTruthy();
+      expect(directionVariants([route], byId).map((item) => item.status)).toEqual(['combined']);
+    }
   });
   it('unmapped returns are flagged', () => {
     const v = directionVariants([{ ...base, id: 'r', direction: 'outbound', reverseMapped: false }], stopById);

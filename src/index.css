@@ -206,6 +206,7 @@ a, button, input, select, textarea, label, [role='option'] {
 .route-result-title > .route-result-place { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .route-result-arrow { flex: none; color: var(--fg-muted); font-size: 13px; }
 .route-result-meta, .route-result-data { display: flex; min-width: 0; align-items: center; gap: 6px; overflow: hidden; color: var(--fg-muted); font-size: 12px; line-height: 1.45; }
+.route-result-variant { display: block; overflow: hidden; color: var(--fg); font-size: 11px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .route-result-data { margin-top: 3px; font-size: 11px; }
 .route-result-chevron { color: var(--fg-muted); transition: transform 150ms ease, color 150ms ease; }
 .route-result:hover .route-result-chevron { transform: translateX(2px); color: var(--fg); }

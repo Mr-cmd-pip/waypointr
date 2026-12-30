@@ -76,7 +76,10 @@ export function buildGraph(routes, stops, options = {}) {
   const patterns = [];
   for (const r of routes) {
     if (!boardable(r)) continue;
-    if (r.ptVersion === 1 && r.direction === 'both' && r.stopsSource === 'derived') continue;
+    // Derived samples on a combined relation do not establish a passenger
+    // direction, irrespective of whether the source protocol version survived
+    // the import. Keep mapped ferry endpoint handling below unchanged.
+    if (r.direction === 'both' && r.stopsSource === 'derived' && r.mode !== 'ferry') continue;
     // Geometry-sampled points are not passenger stops on buses. Ferry geometry
     // may use derived terminal landings, but never intermediate samples. Without
     // this gate a long-distance bus passing a location can appear locally

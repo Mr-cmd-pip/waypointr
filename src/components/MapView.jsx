@@ -24,6 +24,7 @@ maplibregl.setWorkerUrl(workerUrl);
 const CEBU = /** @type {[number, number]} */ ([123.9, 10.32]);
 const OSM_CREDIT = 'Transit data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL)';
 const EMPTY = { type: 'FeatureCollection', features: [] };
+const NO_ROUTES = [];
 /** Used when the basemap style can't load (offline, blocked): routes still draw. */
 const FALLBACK_STYLE = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#e9ebee' } }] };
 
@@ -61,6 +62,7 @@ export default function MapView(props) {
   const [ready, setReady] = useState(0); // bumps on every style load
   const placeMarkers = useRef(/** @type {maplibregl.Marker[]} */ ([]));
   const endpointMarkers = useRef(/** @type {Record<string, maplibregl.Marker>} */ ({}));
+  const routeSourceCache = useRef({ ready: -1, routes: null, updates: 0 });
   const [failed, setFailed] = useState(false);
   const [contextLost, setContextLost] = useState(false);
 
@@ -296,7 +298,19 @@ export default function MapView(props) {
     const fade = dim ? 0 : ['interpolate', ['linear'], ['zoom'], 9, 0.28, 12, 0.5, 14, 0.8];
     map.setPaintProperty('routes-line', 'line-opacity', fade);
     map.setPaintProperty('routes-ferry', 'line-opacity', fade);
-    /** @type {any} */ (map.getSource('routes')).setData(routesFC(props.routes));
+    // The selected route has its own `hl` source and layers. Keeping it in the
+    // transparent base hit-test source duplicates its geometry on every route
+    // selection and can stall WebKit on large route data. Repopulate the base
+    // source only when its actual data changes or MapLibre reloads the style.
+    const backgroundRoutes = props.highlight ? NO_ROUTES : props.routes;
+    const routeCache = routeSourceCache.current;
+    if (routeCache.ready !== ready || routeCache.routes !== backgroundRoutes) {
+      /** @type {any} */ (map.getSource('routes')).setData(routesFC(backgroundRoutes));
+      routeCache.ready = ready;
+      routeCache.routes = backgroundRoutes;
+      routeCache.updates += 1;
+      el.current?.setAttribute('data-route-source-update-count', String(routeCache.updates));
+    }
 
     const hl = props.highlight;
     el.current?.setAttribute('data-selected-route', hl?.route.id || '');
@@ -411,7 +425,14 @@ export default function MapView(props) {
 
   return (
     <div className="relative h-full w-full">
-      <div ref={el} className="h-full w-full" />
+      <div
+        ref={el}
+        className="h-full w-full"
+        data-map-ready={String(ready > 0)}
+        data-highlight-route={props.highlight?.route.id || ''}
+        data-highlight-component-count={String(props.highlight?.route.geometry.length || 0)}
+        data-route-source-update-count="0"
+      />
       <Legend />
       {(props.highlight || props.plan.length > 0) && (
         <button type="button" aria-label="Fit route" onClick={fitSelection}

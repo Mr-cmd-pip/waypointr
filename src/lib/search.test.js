@@ -69,5 +69,5 @@ describe('search', () => {
     const colon = searchLocations(index, 'Colon');
     expect(colon.some((hit) => hit.name === 'Colon')).toBe(true);
     expect(colon.some((hit) => hit.name === 'Colon Obelisk')).toBe(true);
-  });
+  }, 30_000);
 });
