@@ -9,6 +9,7 @@ import { ModeIcon, modeIconMarkup } from './icons.jsx';
 import { kindLabel } from '../hooks/useTransitData.js';
 import { href } from '../lib/router.js';
 import { isWebGLInitializationError } from '../lib/webgl.js';
+import { mapRouteProperties, uniqueMapRouteHits, uniqueStopFeatures } from '../lib/mapRoutes.js';
 
 /**
  * Basemap: OpenFreeMap vector tiles (OpenStreetMap data, no API key).
@@ -142,18 +143,30 @@ export default function MapView(props) {
       if (fallbackTimer) clearTimeout(fallbackTimer);
       el.current?.setAttribute('data-rendered-route-features', '0');
       addLayers(map);
+      el.current?.setAttribute('data-stop-layer-type', String(map.getLayer('hl-stops')?.type || 'missing'));
       setReady((n) => n + 1);
-      } catch (error) { reportFailure(error); }
+      } catch (error) {
+        el.current?.setAttribute('data-map-layer-error', error instanceof Error ? error.message : String(error));
+        reportFailure(error);
+      }
     });
     const syncRenderedRouteCount = () => {
+      const visible = ['hl-line', 'hl-ferry'].filter((id) => map?.getLayer(id));
       try {
-        const visible = ['hl-line', 'hl-ferry'].filter((id) => map?.getLayer(id));
         const count = map && visible.length ? map.queryRenderedFeatures({ layers: visible }).length : 0;
         el.current?.setAttribute('data-rendered-route-features', String(count));
-      } catch { /* render telemetry is advisory and must never affect the map */ }
+      } catch (error) {
+        el.current?.setAttribute('data-route-query-error', String(error));
+      }
+      try {
+        const stopLayers = ['hl-stops', 'hl-stops-derived', 'hl-stops-detailed', 'hl-stops-derived-detailed'].filter((id) => map?.getLayer(id));
+        const stopsVisible = map && stopLayers.length ? map.queryRenderedFeatures({ layers: stopLayers }).length : 0;
+        el.current?.setAttribute('data-rendered-stop-symbols', String(stopsVisible));
+      } catch (error) {
+        el.current?.setAttribute('data-stop-query-error', String(error));
+      }
     };
     map.on('idle', syncRenderedRouteCount);
-    map.on('moveend', syncRenderedRouteCount);
     // If the basemap style can't load, switch to a blank style so our layers still render.
     const fallback = () => {
       if (styleLoaded) return;
@@ -169,21 +182,12 @@ export default function MapView(props) {
       if (!styleLoaded && (/style|fetch|Failed/i.test(msg) || e?.error?.status)) fallback();
       else if (styleLoaded && (e?.error?.status || /tile|fetch|network/i.test(msg))) setFailed(true);
     });
-    map.once('remove', () => clearTimeout(timer));
-
     const hitLayers = ['routes-hit', 'hl-line'];
-    /** Unique routes under a screen point, as {id, label, mode}. */
+    /** Unique route records under a screen point, keyed by stable route ID. */
     const routesAt = (pt, r) => {
       const box = [[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]];
-      const seen = new Map();
-      for (const f of map.queryRenderedFeatures(/** @type {any} */ (box), { layers: hitLayers.filter((l) => map.getLayer(l)) })) {
-        const id = String(f.properties.id);
-        if (!seen.has(id)) seen.set(id, { id, label: f.properties.label, mode: f.properties.mode });
-      }
-      // one entry per line (both directions share a label)
-      const byLabel = new Map();
-      for (const v of seen.values()) if (!byLabel.has(v.label)) byLabel.set(v.label, v);
-      return [...byLabel.values()];
+      const features = map.queryRenderedFeatures(/** @type {any} */ (box), { layers: hitLayers.filter((l) => map.getLayer(l)) });
+      return uniqueMapRouteHits(features.map((feature) => feature.properties || {}));
     };
     const popup = new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: '260px', className: 'wp-popup' });
     const hover = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'wp-popup wp-hover', offset: 12 });
@@ -200,31 +204,36 @@ export default function MapView(props) {
       else if (hits.length > 1) {
         // several lines share this street: let the user choose
         const root = document.createElement('div');
-        root.innerHTML = `<p class="wp-popup-title">${hits.length} routes here</p>`;
+        const title = document.createElement('p');
+        title.className = 'wp-popup-title';
+        title.textContent = `${hits.length} matching route${hits.length === 1 ? '' : 's'}`;
+        root.appendChild(title);
         const list = document.createElement('div');
         list.className = 'wp-popup-list';
-        for (const h of hits.slice(0, 12)) {
+        list.setAttribute('aria-label', 'Routes at this location');
+        list.style.maxHeight = 'min(52vh, 320px)';
+        list.style.overflowY = 'auto';
+        list.style.overscrollBehavior = 'contain';
+        for (const h of hits) {
           // a real link, so Cmd/Ctrl/middle-click open the route in a new tab
           const b = document.createElement('a');
           b.href = propsRef.current.routeHref(h.id);
           b.className = 'mode-chip wp-popup-chip';
           b.style.setProperty('--chip-bg', `var(--m-${h.mode}-bg)`);
           b.style.setProperty('--chip-fg', `var(--m-${h.mode}-fg)`);
-          b.textContent = h.label;
-          b.setAttribute('aria-label', `Show route ${h.label} (${MODE_META[h.mode].label})`);
+          const titleText = document.createElement('strong');
+          titleText.textContent = h.label || shortName(h.name || 'Transit route');
+          const detail = document.createElement('span');
+          detail.className = 'wp-popup-route-detail';
+          detail.textContent = [h.from && h.to ? `${h.from} → ${h.to}` : h.name, h.direction, h.operator].filter(Boolean).join(' · ');
+          b.replaceChildren(titleText, detail);
+          b.setAttribute('aria-label', `Show ${h.label || h.name}, ${MODE_META[h.mode]?.label || h.mode}${h.from && h.to ? `, ${h.from} to ${h.to}` : ''}${h.direction ? `, ${h.direction}` : ''}${h.operator ? `, operated by ${h.operator}` : ''}`);
           b.addEventListener('click', () => popup.remove());
           list.appendChild(b);
         }
         root.appendChild(list);
-        if (hits.length > 12) {
-          const more = document.createElement('p');
-          more.className = 'wp-popup-title';
-          more.style.margin = '8px 0 0';
-          more.textContent = `+${hits.length - 12} more. Zoom in to narrow down.`;
-          root.appendChild(more);
-        }
         popup.setLngLat(e.lngLat).setDOMContent(root).addTo(map);
-        /** @type {HTMLElement|null} */ (list.querySelector('button'))?.focus();
+        /** @type {HTMLElement|null} */ (list.querySelector('a'))?.focus();
       }
     });
     map.on('mousemove', (e) => {
@@ -236,7 +245,11 @@ export default function MapView(props) {
       hover.setLngLat(e.lngLat).setText(text).addTo(map);
     });
     map.getCanvas().addEventListener('mouseleave', () => hover.remove());
-    map.on('zoomend', () => updateMarkerVisibility(map, placeMarkers.current));
+    map.on('moveend', () => {
+      updateMarkerVisibility(map, placeMarkers.current);
+      syncRenderedRouteCount();
+    });
+    map.on('resize', () => updateMarkerVisibility(map, placeMarkers.current));
     map.on('movestart', (e) => { if (e.originalEvent) userMoved.current = true; });
     return () => {
       if (fallbackTimer) clearTimeout(fallbackTimer);
@@ -272,12 +285,15 @@ export default function MapView(props) {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready || !map.getSource('routes')) return;
+    el.current?.setAttribute('data-stop-layer-type', String(map.getLayer('hl-stops')?.type || 'missing'));
     const colors = modeColors();
     map.setPaintProperty('routes-line', 'line-color', colorExpr(colors));
     map.setPaintProperty('routes-ferry', 'line-color', colorExpr(colors));
     const dim = !!(props.highlight || props.plan.length);
     // Overview zoom: fade the network so it reads as texture; full strength on streets.
-    const fade = dim ? 0.18 : ['interpolate', ['linear'], ['zoom'], 9, 0.28, 12, 0.5, 14, 0.8];
+    // A detail route also exists in `hl`; keeping it in the directory source
+    // would paint the same geometry twice and produce a heavier halo/line.
+    const fade = dim ? 0 : ['interpolate', ['linear'], ['zoom'], 9, 0.28, 12, 0.5, 14, 0.8];
     map.setPaintProperty('routes-line', 'line-opacity', fade);
     map.setPaintProperty('routes-ferry', 'line-opacity', fade);
     /** @type {any} */ (map.getSource('routes')).setData(routesFC(props.routes));
@@ -285,14 +301,21 @@ export default function MapView(props) {
     const hl = props.highlight;
     el.current?.setAttribute('data-selected-route', hl?.route.id || '');
     el.current?.setAttribute('data-selected-route-components', String(hl?.route.geometry.length || 0));
+    el.current?.setAttribute('data-selected-stop-count', String(hl?.stops.length || 0));
+    const stopFeatures = uniqueStopFeatures(hl?.stops);
+    el.current?.setAttribute('data-selected-stop-marker-count', String(stopFeatures.length));
     const hlColor = hl ? colors[hl.route.mode] : '#000';
     for (const id of ['hl-line', 'hl-ferry']) map.setPaintProperty(id, 'line-color', hlColor);
-    map.setPaintProperty('hl-stops', 'circle-stroke-color', hlColor);
+    if (map.getLayer('hl-stops')?.type === 'symbol') {
+      for (const id of ['hl-stops', 'hl-stops-derived', 'hl-stops-detailed', 'hl-stops-derived-detailed']) {
+        if (map.getLayer(id)) map.setPaintProperty(id, 'text-color', hlColor);
+      }
+    } else if (map.getLayer('hl-stops')) map.setPaintProperty('hl-stops', 'circle-stroke-color', hlColor);
     if (map.getLayer('hl-arrows')) map.setPaintProperty('hl-arrows', 'text-color', hlColor);
     /** @type {any} */ (map.getSource('hl')).setData(hl ? routesFC([hl.route]) : EMPTY);
     /** @type {any} */ (map.getSource('hl-stops')).setData(hl ? {
       type: 'FeatureCollection',
-      features: hl.stops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: s.coord }, properties: { name: s.name || '', derived: s.derived } })),
+      features: stopFeatures,
     } : EMPTY);
 
     /** @type {any} */ (map.getSource('plan')).setData({
@@ -325,6 +348,8 @@ export default function MapView(props) {
       btn.title = p.name;
       btn.innerHTML = `<span style="display:grid;place-items:center;width:${p.featured ? 30 : 24}px;height:${p.featured ? 30 : 24}px;border-radius:${ferry ? '50%' : '7px'};background:var(--bg);color:${ferry ? 'var(--m-ferry)' : 'var(--fg)'};border:2px solid currentColor;box-shadow:0 1px 3px rgb(0 0 0/.25)">${ferry ? modeIconMarkup.ferry : modeIconMarkup.bus}</span>`;
       btn.addEventListener('click', (e) => e.stopPropagation()); // don't also trigger a map click
+      btn.addEventListener('focus', () => { btn.style.zIndex = '20'; });
+      btn.addEventListener('blur', () => { btn.style.zIndex = '1'; });
       return new maplibregl.Marker({ element: btn }).setLngLat(p.coord).addTo(map);
     });
     updateMarkerVisibility(map, placeMarkers.current);
@@ -459,30 +484,47 @@ function routesFC(routes) {
     features: routes.map((r) => ({
       type: 'Feature',
       geometry: { type: 'MultiLineString', coordinates: r.geometry },
-      properties: { id: r.id, mode: r.mode, code: r.code || '', label: r.code || shortName(r.name) },
+      properties: mapRouteProperties(r),
     })),
   };
 }
 
-/** "Ceres Liner: Cebu City → Maya via Bagay" → "Ceres Liner" */
-const shortName = (n) => (n.split(/[:(]/)[0].trim() || n).slice(0, 24);
-
 function updateMarkerVisibility(map, markers) {
   const z = map.getZoom();
-  const SIZE = 30; // marker size in px; a marker that would overlap a kept one is hidden so every target is fully clickable
+  const markerSize = Math.max(22, 32 - Math.max(0, z - 10) * 1.1);
   const kept = [];
   // featured places first, so they win a collision
   const order = [...markers].sort((a, b) => (b.getElement().dataset.featured === 'true') - (a.getElement().dataset.featured === 'true'));
   for (const m of order) {
     const el = m.getElement();
-    let show = el.dataset.featured === 'true' ? z >= 10 : z >= 12.5;
+    const threshold = el.dataset.featured === 'true' ? 9 : 11;
+    const show = z >= threshold;
+    const fadeStart = threshold + 0.35;
+    const fadeEnd = threshold + 1.5;
+    const opacity = Math.max(0, Math.min(1, (z - fadeStart) / (fadeEnd - fadeStart)));
+    el.style.setProperty('--wp-marker-size', `${markerSize}px`);
+    const shape = /** @type {HTMLElement|null} */ (el.firstElementChild);
+    if (shape) {
+      shape.style.width = `${markerSize}px`;
+      shape.style.height = `${markerSize}px`;
+    }
+    el.style.opacity = String(opacity);
+    el.style.pointerEvents = show && opacity >= 0.5 ? 'auto' : 'none';
+    el.setAttribute('aria-hidden', String(!show || opacity < 0.5));
+    el.style.transition = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'none' : 'opacity 120ms ease-out';
     if (show) {
       const pt = map.project(m.getLngLat());
-      show = !kept.some((k) => Math.abs(k.x - pt.x) < SIZE && Math.abs(k.y - pt.y) < SIZE);
-      if (show) kept.push(pt);
+      const collision = kept.some((k) => Math.abs(k.x - pt.x) < markerSize && Math.abs(k.y - pt.y) < markerSize);
+      if (!collision) kept.push(pt);
+      else {
+        // Keep overlapping markers in the keyboard order. Focusing one lifts
+        // that exact-position marker above its peers without moving its point.
+        el.style.zIndex = el.matches(':focus') ? '20' : '1';
+      }
+      el.dataset.colliding = String(collision);
     }
     el.style.visibility = show ? 'visible' : 'hidden';
-    el.tabIndex = show ? 0 : -1;
+    el.tabIndex = show && opacity >= 0.5 ? 0 : -1;
   }
 }
 
@@ -501,19 +543,61 @@ function addLayers(map) {
 
   map.addLayer({ id: 'routes-line', type: 'line', source: 'routes', filter: ['!=', ['get', 'mode'], 'ferry'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': w([[6, 0.8], [9, 1.2], [12, 1.8], [16, 3], [19, 4]]), 'line-opacity': 0.75 } });
   map.addLayer({ id: 'routes-ferry', type: 'line', source: 'routes', filter: ['==', ['get', 'mode'], 'ferry'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': ferryWidth, 'line-dasharray': [2, 1.5], 'line-opacity': 0.85 } });
-  if (hasGlyphs) map.addLayer({ id: 'routes-codes', type: 'symbol', source: 'routes', minzoom: 13.5, layout: { 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-field': ['get', 'code'], 'text-font': font, 'text-size': 11, 'text-padding': 4 }, paint: { 'text-color': resolve('var(--fg)'), 'text-halo-color': casing, 'text-halo-width': 2 } });
+  if (hasGlyphs) map.addLayer({ id: 'routes-codes', type: 'symbol', source: 'routes', minzoom: 12.5, layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 12.5, 420, 16, 320, 19, 260], 'text-field': ['get', 'code'], 'text-font': font, 'text-size': w([[12.5, 10], [16, 11], [19, 12]]), 'text-padding': 4, 'text-allow-overlap': false, 'text-ignore-placement': false }, paint: { 'text-opacity': w([[12.5, 0], [13.5, 0.72], [15, 1]]), 'text-color': resolve('var(--fg)'), 'text-halo-color': casing, 'text-halo-width': 2 } });
   map.addLayer({ id: 'routes-hit', type: 'line', source: 'routes', paint: { 'line-width': 14, 'line-opacity': 0 } });
 
   map.addLayer({ id: 'hl-casing', type: 'line', source: 'hl', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': casing, 'line-width': casingWidth } });
   map.addLayer({ id: 'hl-line', type: 'line', source: 'hl', filter: ['!=', ['get', 'mode'], 'ferry'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': selectedWidth } });
   map.addLayer({ id: 'hl-ferry', type: 'line', source: 'hl', filter: ['==', ['get', 'mode'], 'ferry'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': selectedFerryWidth, 'line-dasharray': [2, 1.5] } });
-  if (hasGlyphs) map.addLayer({ id: 'hl-arrows', type: 'symbol', source: 'hl', layout: { 'symbol-placement': 'line', 'symbol-spacing': 90, 'text-field': '›', 'text-font': font, 'text-size': 22, 'text-keep-upright': false, 'text-allow-overlap': true }, paint: { 'text-halo-color': casing, 'text-halo-width': 1.5 } });
-  map.addLayer({ id: 'hl-stops', type: 'circle', source: 'hl-stops', paint: {
+  if (hasGlyphs) map.addLayer({ id: 'hl-arrows', type: 'symbol', source: 'hl', layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 6, 190, 12, 145, 16, 105, 19, 82], 'text-field': '›', 'text-font': font, 'text-size': w([[6, 13], [12, 17], [16, 21], [19, 24]]), 'text-keep-upright': false, 'text-allow-overlap': true }, paint: { 'text-halo-color': casing, 'text-halo-width': 1.5 } });
+  // Render boarding points as collision-aware symbols. Circle layers draw every
+  // point even when many derived pickups share a few screen pixels (notably 12L).
+  // Symbol placement keeps their source coordinates exact while decluttering.
+  if (hasGlyphs) {
+    map.addLayer({ id: 'hl-stops', type: 'symbol', source: 'hl-stops', maxzoom: 16, filter: ['!', ['get', 'derived']], layout: {
+      'text-field': '●',
+      'text-font': font,
+      'text-size': w([[6, 9], [10, 10], [14, 12], [19, 16]]),
+      'text-padding': 3,
+      'text-allow-overlap': false,
+      'text-ignore-placement': false,
+    }, paint: {
+      'text-color': resolve('var(--fg)'),
+      'text-halo-color': casing,
+      'text-halo-width': 1.8,
+    } });
+    map.addLayer({ id: 'hl-stops-derived', type: 'symbol', source: 'hl-stops', maxzoom: 16, filter: ['==', ['get', 'derived'], true], layout: {
+      'text-field': '·',
+      'text-font': font,
+      'text-size': w([[6, 9], [10, 10], [14, 12], [19, 16]]),
+      'text-padding': 3,
+      'text-allow-overlap': false,
+      'text-ignore-placement': false,
+    }, paint: {
+      'text-opacity': w([[6, 0.42], [11, 0.58], [16, 0.82], [19, 1]]),
+      'text-color': resolve('var(--fg)'),
+      'text-halo-color': casing,
+      'text-halo-width': 1.8,
+    } });
+    // At street zoom, prioritize selected route stops over basemap text. The
+    // source deduplicates exact coordinates first, so allowing overlap here
+    // cannot multiply repeated pickup records (12L has 53 records/43 points).
+    map.addLayer({ id: 'hl-stops-detailed', type: 'symbol', source: 'hl-stops', minzoom: 16, filter: ['!', ['get', 'derived']], layout: {
+      'text-field': '●', 'text-font': font, 'text-size': w([[16, 13], [19, 16]]),
+      'text-padding': 3, 'text-allow-overlap': true, 'text-ignore-placement': true,
+    }, paint: { 'text-color': resolve('var(--fg)'), 'text-halo-color': casing, 'text-halo-width': 1.8 } });
+    map.addLayer({ id: 'hl-stops-derived-detailed', type: 'symbol', source: 'hl-stops', minzoom: 16, filter: ['==', ['get', 'derived'], true], layout: {
+      'text-field': '·', 'text-font': font, 'text-size': w([[16, 13], [19, 16]]),
+      'text-padding': 3, 'text-allow-overlap': true, 'text-ignore-placement': true,
+    }, paint: { 'text-opacity': w([[16, 0.82], [19, 1]]), 'text-color': resolve('var(--fg)'), 'text-halo-color': casing, 'text-halo-width': 1.8 } });
+  }
+  else map.addLayer({ id: 'hl-stops', type: 'circle', source: 'hl-stops', paint: {
     'circle-radius': ['case', ['get', 'derived'], 2.6, 4.5],
     'circle-color': casing,
     'circle-stroke-width': ['case', ['get', 'derived'], 1.5, 2.5],
+    'circle-stroke-color': resolve('var(--fg)'),
   } });
-  if (hasGlyphs) map.addLayer({ id: 'hl-stop-labels', type: 'symbol', source: 'hl-stops', minzoom: 14, filter: ['!', ['get', 'derived']], layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true }, paint: { 'text-color': resolve('var(--fg)'), 'text-halo-color': casing, 'text-halo-width': 1.5 } });
+  if (hasGlyphs) map.addLayer({ id: 'hl-stop-labels', type: 'symbol', source: 'hl-stops', minzoom: 13, filter: ['all', ['!', ['get', 'derived']], ['!=', ['get', 'name'], '']], layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': w([[13, 10], [16, 12], [19, 14]]), 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true }, paint: { 'text-opacity': w([[13, 0.35], [14, 0.8], [15, 1]]), 'text-color': resolve('var(--fg)'), 'text-halo-color': casing, 'text-halo-width': 1.5 } });
 
   map.addLayer({ id: 'plan-casing', type: 'line', source: 'plan', filter: ['==', ['get', 'kind'], 'ride'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': casing, 'line-width': casingWidth } });
   map.addLayer({ id: 'plan-ride', type: 'line', source: 'plan', filter: ['all', ['==', ['get', 'kind'], 'ride'], ['!=', ['get', 'mode'], 'ferry']], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': selectedWidth } });

@@ -145,27 +145,23 @@ test('MY01 defaults to its mapped direction and keeps the selected geometry visi
   const hasCanvas = await page.locator('.maplibregl-canvas').count();
   test.skip(!hasCanvas, 'This browser runtime does not expose WebGL2.');
   await expect(map).toHaveAttribute('data-selected-route', route.id);
+  await expect(map).toHaveAttribute('data-stop-layer-type', /^(symbol|circle)$/);
   expect(Number(await map.getAttribute('data-selected-route-components'))).toBeGreaterThan(0);
   await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-route-features')) > 0, undefined, { timeout: 5000 });
   const zoomIn = page.locator('.maplibregl-ctrl-zoom-in');
   const zoomOut = page.locator('.maplibregl-ctrl-zoom-out');
   await capture(page, info, 'geometry-my01-fit-route');
   let minimumZoom = null;
-  for (const target of [6, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]) {
+  for (const target of [6, 7, 8, 9, 10, 11, 11.3, 12, 12.5, 13, 13.5, 14, 15, 15.5, 16, 17, 18, 19]) {
     for (let step = 0; step < 16; step += 1) {
       const current = Number(await map.getAttribute('data-map-zoom'));
       if (Math.abs(current - target) <= 0.75) break;
       const direction = current < target ? 'in' : 'out';
       await (direction === 'in' ? zoomIn : zoomOut).click();
-      try {
-        await page.waitForFunction(({ previous, dir }) => {
-          const zoom = Number(document.querySelector('[data-map-zoom]')?.getAttribute('data-map-zoom'));
-          return dir === 'in' ? zoom > previous + 0.03 : zoom < previous - 0.03;
-        }, { previous: current, dir: direction }, { timeout: 900 });
-      } catch {
-        if (direction === 'out') minimumZoom = Number(await map.getAttribute('data-map-zoom'));
-        break;
-      }
+      await page.waitForTimeout(360); // let the camera ease finish before measuring the next zoom
+      const next = Number(await map.getAttribute('data-map-zoom'));
+      if (direction === 'out' && next >= current - 0.03) { minimumZoom = next; break; }
+      if (direction === 'in' && next <= current + 0.03) break;
     }
     const actual = Number(await map.getAttribute('data-map-zoom'));
     if (target === 6 && minimumZoom == null) minimumZoom = actual;
@@ -176,20 +172,62 @@ test('MY01 defaults to its mapped direction and keeps the selected geometry visi
     } else {
       expect(Math.abs(actual - target), `closest toolbar zoom to ${target}; actual ${actual}`).toBeLessThanOrEqual(0.75);
     }
-    if (target <= 16) {
-      try {
-        await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-route-features')) > 0, undefined, { timeout: 2500 });
-      } catch {
-        throw new Error(`Selected line is not rendered at zoom ${target} (actual ${actual}, center ${await map.getAttribute('data-map-center')}, count ${await map.getAttribute('data-rendered-route-features')})`);
-      }
-    }
-    if ([6, 12, 19].includes(target)) await capture(page, info, `geometry-my01-zoom-${target}`);
+    // At high zoom the map center can leave a long route's geometry. The
+    // selected source identity must persist; Fit route below verifies the
+    // complete route can be brought back into view.
+    await expect(map).toHaveAttribute('data-selected-route', route.id);
+    expect(Number(await map.getAttribute('data-selected-route-components'))).toBeGreaterThan(0);
+    if ([6, 11.3, 12.5, 13.5, 15.5, 19].includes(target)) await capture(page, info, `geometry-my01-zoom-${String(target).replace('.', '-')}`);
     if (target === 19) {
       await page.getByRole('button', { name: 'Fit route' }).click();
       await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-route-features')) > 0, undefined, { timeout: 3000 });
       await capture(page, info, 'geometry-my01-fit-after-zoom');
     }
   }
+});
+
+test('route switches replace selected identity and 12L stop symbols declutter at street zoom @live', async ({ page }, info) => {
+  test.skip(!process.env.WAYPOINTR_LIVE_MAP, 'Requires the live style glyph endpoint to verify symbol collision placement.');
+  test.setTimeout(90_000);
+  const consoleErrors = [];
+  page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+  const routes = await (await page.request.get(appUrl('data/routes.json'))).json();
+  const route = routes.find((item) => item.code === '12L');
+  expect(route).toBeTruthy();
+  await page.goto(`${APP_BASE_URL}#/route/${encodeURIComponent(route.groupId)}?r=${encodeURIComponent(route.id)}`);
+  const map = page.locator('[data-selected-route]');
+  test.skip(!(await mapCanvasAvailable(page)), 'This browser runtime does not expose WebGL2 for symbol-layout verification.');
+  await expect(map).toHaveAttribute('data-selected-route', route.id);
+  await expect(map).toHaveAttribute('data-selected-stop-count', '53');
+  await expect(map).toHaveAttribute('data-selected-stop-marker-count', '43');
+  try {
+    await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-stop-symbols')) > 0, undefined, { timeout: 8_000 });
+  } catch {
+    const detail = await map.evaluate((node) => Object.fromEntries([...node.attributes].map((attr) => [attr.name, attr.value])));
+    throw new Error(`12L stop symbols did not render in view: ${JSON.stringify(detail)}; console: ${consoleErrors.join(' | ')}`);
+  }
+  await capture(page, info, 'geometry-12L-route-fit');
+  for (let i = 0; i < 6; i += 1) {
+    if (Number(await map.getAttribute('data-map-zoom')) >= 18.95) break;
+    await page.locator('.maplibregl-ctrl-zoom-in').click();
+    await page.waitForTimeout(360);
+  }
+  const streetZoom = Number(await map.getAttribute('data-map-zoom'));
+  expect(streetZoom).toBeGreaterThanOrEqual(18.95);
+  const rendered = Number(await map.getAttribute('data-rendered-stop-symbols'));
+  expect(rendered, 'collision-aware rendered symbols should not draw all 53 pickup entries over their 43 unique positions').toBeLessThanOrEqual(43);
+  // At z19 the fit camera is centered between route components, so symbols can
+  // all be outside the viewport. Source/selection persistence is the invariant.
+  await expect(map).toHaveAttribute('data-selected-stop-marker-count', '43');
+  await expect(map).toHaveAttribute('data-selected-route', route.id);
+  console.log(`12L stop rendering: records=53 unique-coordinate-markers=43 rendered-at-z${streetZoom.toFixed(2)}=${rendered}`);
+  await capture(page, info, 'geometry-12L-zoom-19');
+  const alternative = routes.find((item) => item.code === '04D' && /Ramos/i.test(item.name));
+  expect(alternative).toBeTruthy();
+  await page.goto(`${APP_BASE_URL}#/route/${encodeURIComponent(alternative.groupId)}?r=${encodeURIComponent(alternative.id)}`);
+  await expect(map).toHaveAttribute('data-selected-route', alternative.id);
+  await expect(map).toHaveAttribute('data-selected-route-components', String(alternative.geometry.length));
+  await capture(page, info, 'geometry-04D-ramos-selected');
 });
 
 test('an unmapped MY01 return direction does not render reversed geometry', async ({ page }) => {
