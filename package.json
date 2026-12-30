@@ -21,6 +21,7 @@
     "typecheck": "tsc -p jsconfig.json",
     "audit:contrast": "node scripts/contrast-audit.mjs",
     "data:validate": "node scripts/validate-data.mjs",
+    "data:geometry": "node scripts/audit-route-geometry.mjs",
     "data:scenarios": "node scripts/audit-scenarios.mjs",
     "routing:diagnose": "node scripts/diagnose-routing.mjs"
   },

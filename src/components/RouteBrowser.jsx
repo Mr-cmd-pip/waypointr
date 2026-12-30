@@ -66,11 +66,13 @@ export default function RouteBrowser({ data, query, modes, onQuery, onModes, fav
 
       <div className="route-filter-area">
         <div role="group" aria-label="Filter routes by transportation mode" className="route-filters">
-          {MODES.map((mode) => (
-            <FilterChip key={mode} pressed={modes.has(mode)} onClick={() => toggle(mode)} style={chipStyle(mode)}>
+          {MODES.map((mode) => {
+            const available = data?.routes?.some((route) => route.mode === mode) ?? true;
+            return <FilterChip key={mode} pressed={modes.has(mode)} onClick={() => toggle(mode)} style={chipStyle(mode)} disabled={!available}
+              title={!available ? `No routes are classified as ${MODE_META[mode].label} in the current dataset` : undefined}>
               <ModeIcon mode={mode} size={16} />{MODE_META[mode].label}
-            </FilterChip>
-          ))}
+            </FilterChip>;
+          })}
         </div>
         {modes.size > 0 && <button type="button" className="clear-filters" onClick={() => onModes(new Set())}>Clear filters</button>}
       </div>

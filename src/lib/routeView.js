@@ -38,6 +38,13 @@ export function directionVariants(routes, stopById) {
   return out.sort((a, b) => (a.label === b.label ? 0 : a.label === 'outbound' ? -1 : 1));
 }
 
+/** Resolve a requested direction, preferring an actually mapped variant when
+ * no route/direction was explicitly requested. */
+export function resolveVariant(variants, key = '') {
+  if (!variants.length) return null;
+  return variants.find((v) => v.key === key) || variants.find((v) => v.status !== 'unmapped') || variants[0];
+}
+
 function variant(r, reversed, status, stopById) {
   const coords = r.stops.map((s) => stopById.get(s.stopId)?.coord).filter(Boolean);
   const first = reversed ? coords.at(-1) : coords[0];

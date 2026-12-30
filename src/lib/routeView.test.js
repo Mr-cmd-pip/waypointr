@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { directionVariants, sliceLine, legLine, legPieces } from './routeView.js';
+import { directionVariants, resolveVariant, sliceLine, legLine, legPieces } from './routeView.js';
 import { haversine } from './geo.js';
 
 const stopById = new Map([
@@ -26,6 +26,17 @@ describe('directionVariants', () => {
       { ...base, id: 'out', direction: 'outbound', reverseMapped: true },
     ], stopById);
     expect(v.map((x) => x.key)).toEqual(['out', 'in']);
+  });
+  it('defaults to a mapped variant even when an inferred reverse sorts first', () => {
+    const variants = directionVariants([{ ...base, id: 'in', direction: 'inbound', reverseMapped: false }], stopById);
+    expect(variants[0].status).toBe('unmapped');
+    expect(resolveVariant(variants).key).toBe('in');
+    expect(resolveVariant(variants, 'in~rev').status).toBe('unmapped');
+  });
+  it('keeps explicitly requested unmapped directions distinct', () => {
+    const variants = directionVariants([{ ...base, id: 'only-inbound', direction: 'inbound', reverseMapped: false }], stopById);
+    const chosen = resolveVariant(variants, 'only-inbound~rev');
+    expect(chosen).toMatchObject({ key: 'only-inbound~rev', reversed: true, status: 'unmapped' });
   });
 });
 

@@ -98,22 +98,24 @@ export function SkeletonList({ rows = 6 }) {
 SkeletonList.propTypes = { rows: PropTypes.number };
 
 /** Toggle chip for filters. */
-export function FilterChip({ pressed, onClick, children, style }) {
+export function FilterChip({ pressed, onClick, children, style, disabled = false, title }) {
   return (
     <button
       type="button"
       aria-pressed={pressed}
       onClick={onClick}
+      disabled={disabled}
+      title={title}
       style={style}
       className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors ${
         pressed ? 'mode-chip border-transparent' : 'border-[var(--border)] text-[var(--fg-muted)] hover:bg-[var(--bg-muted)]'
-      }`}
+      } ${disabled ? 'cursor-not-allowed opacity-45' : ''}`}
     >
       {children}
     </button>
   );
 }
-FilterChip.propTypes = { pressed: PropTypes.bool, onClick: PropTypes.func.isRequired, children: PropTypes.node, style: PropTypes.object };
+FilterChip.propTypes = { pressed: PropTypes.bool, onClick: PropTypes.func.isRequired, children: PropTypes.node, style: PropTypes.object, disabled: PropTypes.bool, title: PropTypes.string };
 
 export function ExternalLink({ href, children, className = '' }) {
   return (

@@ -120,7 +120,7 @@ export default function RouteDetail({ data, group, variants, variant, onFocus, f
       {variant.status === 'unmapped' && (
         <p role="note" className="mt-2 flex gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
           <Icon.Alert size={18} className="text-amber-600 dark:text-amber-400" />
-          The return trip isn’t mapped in OpenStreetMap. Stops are shown in reverse order, but the vehicle may use different streets.
+          This direction has no mapped service path. The listed stops are only reversed reference stops; service, street path, and boarding availability are unverified.
         </p>
       )}
       {variant.status === 'same-relation' && (

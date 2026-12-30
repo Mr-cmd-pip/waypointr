@@ -134,4 +134,10 @@ describe('RouteBrowser', () => {
     expect(status.getAttribute('aria-busy')).toBe('true');
     expect(status.textContent).toMatch(/Loading…/);
   });
+
+  it('disables the modern jeepney filter when the dataset has no classified records', () => {
+    render(<RouteBrowser data={{ groups: [], routes: [] }} query="" modes={new Set()} onQuery={() => {}} onModes={() => {}} favs={favs} />);
+    expect(screen.getByRole('button', { name: 'Modern jeepney' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Modern jeepney' }).getAttribute('title')).toMatch(/current dataset/);
+  });
 });

@@ -18,7 +18,7 @@ import { useMediaQuery } from './hooks/useMediaQuery.js';
 import { useFavorites } from './hooks/useFavorites.js';
 import { useLiveVehicles } from './hooks/useLiveVehicles.js';
 import { href, encodePoint, decodePoint } from './lib/router.js';
-import { directionVariants, orderedStops, legPieces, boundsOf } from './lib/routeView.js';
+import { directionVariants, resolveVariant, orderedStops, legPieces, boundsOf } from './lib/routeView.js';
 import { planTrip } from './lib/routing/index.js';
 
 /** Metro Cebu (Talisay – Liloan – Mactan), the default view. */
@@ -63,9 +63,8 @@ export default function App() {
   const group = view === 'route' && data ? data.groupById.get(loc.id) : null;
   const variants = useMemo(() => (group && data ? directionVariants(group.routes, data.stopById) : []), [group, data]);
   const variant = useMemo(() => {
-    if (!variants.length) return null;
     const key = `${loc.params.get('r') || ''}${loc.params.get('rev') ? '~rev' : ''}`;
-    return variants.find((v) => v.key === key) || variants[0];
+    return resolveVariant(variants, key);
   }, [variants, loc.params]);
   const live = useLiveVehicles(variant?.route.id || null);
 
@@ -116,12 +115,12 @@ export default function App() {
     if (!data) return [];
     // Route browsing should keep the base map unobstructed. Geometry appears only
     // for an explicitly opened route or a selected trip option (below).
-    if (view === 'route' && variant) return [variant.route];
+    if (view === 'route' && variant && variant.status !== 'unmapped') return [variant.route];
     return [];
   }, [data, view, variant]);
 
   const highlight = useMemo(() => {
-    if (!variant || !data) return null;
+    if (!variant || !data || variant.status === 'unmapped') return null;
     const r = variant.route;
     const route = variant.reversed ? { ...r, geometry: r.geometry.map((l) => l.slice().reverse()).reverse() } : r;
     return { route, stops: orderedStops(r, variant.reversed, data.stopById).map((s) => s.stop) };
@@ -138,7 +137,7 @@ export default function App() {
         points.push({ coord: l.from.coord, role: 'board' }, { coord: l.to.coord, role: 'alight' });
       } else {
         const r = data.routeById.get(l.routeId);
-        for (const p of legPieces(r, l, data.stopById)) lines.push({ kind: p.kind, mode: r.mode, coords: p.coords, label: p.kind === 'ride' ? r.code || '' : '' });
+        if (!l.assumed) for (const p of legPieces(r, l, data.stopById)) lines.push({ kind: p.kind, mode: r.mode, coords: p.coords, label: p.kind === 'ride' ? r.code || '' : '' });
         points.push({ coord: l.from.coord, role: 'board' }, { coord: l.to.coord, role: 'alight' });
       }
     }
@@ -148,7 +147,7 @@ export default function App() {
   const fit = useMemo(() => {
     if (highlight) return { bounds: highlight.route.bbox, key: `r:${variant.key}` };
     if (place) return { bounds: [place.coord[0] - 0.012, place.coord[1] - 0.012, place.coord[0] + 0.012, place.coord[1] + 0.012], key: `p:${place.id}` };
-    if (view === 'plan' && planLines.lines.length) return { bounds: boundsOf(planLines.lines.map((l) => l.coords)), key: `o:${planKey}:${selected}` };
+    if (view === 'plan' && (planLines.lines.length || planLines.points.length)) return { bounds: boundsOf([...planLines.lines.map((l) => l.coords), planLines.points.map((p) => p.coord)]), key: `o:${planKey}:${selected}` };
     if (view === 'plan' && (planFrom || planTo)) {
       const pts = [planFrom?.coord, planTo?.coord].filter(Boolean);
       const b = boundsOf([pts]);

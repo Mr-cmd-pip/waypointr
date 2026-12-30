@@ -125,6 +125,159 @@ test('failed map style or tile requests do not block the app', async ({ page }) 
   await expect(page.getByRole('searchbox', { name: 'Search terminals and ports' })).toBeVisible();
 });
 
+test('MY01 defaults to its mapped direction and keeps the selected geometry visible through zoom levels', async ({ page }, info) => {
+  test.setTimeout(60_000);
+  await stubMapStyle(page);
+  const response = await page.request.get(appUrl('data/routes.json'));
+  const routes = await response.json();
+  const route = routes.find((item) => item.code === 'MY01');
+  expect(route).toBeTruthy();
+  await page.goto(`${APP_BASE_URL}#/route/${encodeURIComponent(route.groupId)}?r=${encodeURIComponent(route.id)}`);
+  await expect(page.getByText('MY01', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Direction' }).getByRole('link', { name: /Inbound/ })).toHaveAttribute('aria-current', 'page');
+  const map = page.locator('[data-selected-route]');
+  const hasCanvas = await page.locator('.maplibregl-canvas').count();
+  test.skip(!hasCanvas, 'This browser runtime does not expose WebGL2.');
+  await expect(map).toHaveAttribute('data-selected-route', route.id);
+  expect(Number(await map.getAttribute('data-selected-route-components'))).toBeGreaterThan(0);
+  await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-route-features')) > 0, undefined, { timeout: 5000 });
+  const zoomIn = page.locator('.maplibregl-ctrl-zoom-in');
+  const zoomOut = page.locator('.maplibregl-ctrl-zoom-out');
+  await capture(page, info, 'geometry-my01-fit-route');
+  let minimumZoom = null;
+  for (const target of [6, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]) {
+    for (let step = 0; step < 16; step += 1) {
+      const current = Number(await map.getAttribute('data-map-zoom'));
+      if (Math.abs(current - target) <= 0.75) break;
+      const direction = current < target ? 'in' : 'out';
+      await (direction === 'in' ? zoomIn : zoomOut).click();
+      try {
+        await page.waitForFunction(({ previous, dir }) => {
+          const zoom = Number(document.querySelector('[data-map-zoom]')?.getAttribute('data-map-zoom'));
+          return dir === 'in' ? zoom > previous + 0.03 : zoom < previous - 0.03;
+        }, { previous: current, dir: direction }, { timeout: 900 });
+      } catch {
+        if (direction === 'out') minimumZoom = Number(await map.getAttribute('data-map-zoom'));
+        break;
+      }
+    }
+    const actual = Number(await map.getAttribute('data-map-zoom'));
+    if (target === 6 && minimumZoom == null) minimumZoom = actual;
+    if (Math.abs(actual - target) <= 0.75) {
+      expect(Math.abs(actual - target), `closest toolbar zoom to ${target}; actual ${actual}`).toBeLessThanOrEqual(0.75);
+    } else if (minimumZoom != null && target < minimumZoom - 0.75) {
+      expect(actual, `zoom ${target} is constrained by the map zoom limit at ${minimumZoom}`).toBeGreaterThanOrEqual(minimumZoom - 1);
+    } else {
+      expect(Math.abs(actual - target), `closest toolbar zoom to ${target}; actual ${actual}`).toBeLessThanOrEqual(0.75);
+    }
+    if (target <= 16) {
+      try {
+        await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-route-features')) > 0, undefined, { timeout: 2500 });
+      } catch {
+        throw new Error(`Selected line is not rendered at zoom ${target} (actual ${actual}, center ${await map.getAttribute('data-map-center')}, count ${await map.getAttribute('data-rendered-route-features')})`);
+      }
+    }
+    if ([6, 12, 19].includes(target)) await capture(page, info, `geometry-my01-zoom-${target}`);
+    if (target === 19) {
+      await page.getByRole('button', { name: 'Fit route' }).click();
+      await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-route-features')) > 0, undefined, { timeout: 3000 });
+      await capture(page, info, 'geometry-my01-fit-after-zoom');
+    }
+  }
+});
+
+test('an unmapped MY01 return direction does not render reversed geometry', async ({ page }) => {
+  await stubMapStyle(page);
+  const response = await page.request.get(appUrl('data/routes.json'));
+  const routes = await response.json();
+  const route = routes.find((item) => item.code === 'MY01');
+  await page.goto(`${APP_BASE_URL}#/route/${encodeURIComponent(route.groupId)}?r=${encodeURIComponent(route.id)}&rev=1`);
+  await expect(page.getByText(/no mapped service path/i)).toBeVisible();
+  await expect(page.locator('[data-selected-route]')).toHaveAttribute('data-selected-route', '');
+});
+
+test('MY01 line survives a dark-theme style reload', async ({ page }, info) => {
+  await stubMapStyle(page);
+  const routes = await (await page.request.get(appUrl('data/routes.json'))).json();
+  const route = routes.find((item) => item.code === 'MY01');
+  await page.goto(`${APP_BASE_URL}#/route/${encodeURIComponent(route.groupId)}?r=${encodeURIComponent(route.id)}`);
+  await expect(page.getByRole('heading', { name: /SRP → SM Cebu/ })).toBeVisible();
+  const map = page.locator('[data-selected-route]');
+  await expect(map).toHaveAttribute('data-selected-route', route.id, { timeout: 15_000 });
+  await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-route-features')) > 0, undefined, { timeout: 5000 });
+  await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+  await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-route-features')) > 0, undefined, { timeout: 5000 });
+  await capture(page, info, 'geometry-my01-dark-theme');
+});
+
+test('Fit route is reachable with the mobile sheet open', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubMapStyle(page);
+  const routes = await (await page.request.get(appUrl('data/routes.json'))).json();
+  const route = routes.find((item) => item.code === 'MY01');
+  await page.goto(`${APP_BASE_URL}#/route/${encodeURIComponent(route.groupId)}?r=${encodeURIComponent(route.id)}`);
+  await expect(page.getByRole('heading', { name: /SRP → SM Cebu/ })).toBeVisible();
+  const map = page.locator('[data-selected-route]');
+  await expect(map).toHaveAttribute('data-selected-route', route.id, { timeout: 15_000 });
+  await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-route-features')) > 0, undefined, { timeout: 5000 });
+  const fit = page.getByRole('button', { name: 'Fit route' });
+  await expect(fit).toBeVisible();
+  await fit.click();
+  await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-route-features')) > 0, undefined, { timeout: 5000 });
+  await capture(page, info, 'geometry-my01-mobile-fit');
+});
+
+test('panning a selected route keeps the selection and Fit route restores its view', async ({ page }, info) => {
+  await stubMapStyle(page);
+  const routes = await (await page.request.get(appUrl('data/routes.json'))).json();
+  const route = routes.find((item) => item.code === 'MY01');
+  await page.goto(`${APP_BASE_URL}#/route/${encodeURIComponent(route.groupId)}?r=${encodeURIComponent(route.id)}`);
+  const map = page.locator('[data-selected-route]');
+  await expect(page.getByRole('heading', { name: /SRP → SM Cebu/ })).toBeVisible();
+  await expect(map).toHaveAttribute('data-selected-route', route.id);
+  const beforePan = await map.getAttribute('data-map-center');
+  const canvas = page.locator('.maplibregl-canvas');
+  const bounds = await canvas.boundingBox();
+  if (!bounds) throw new Error('Map canvas has no layout bounds to pan.');
+  await page.mouse.move(bounds.x + bounds.width * 0.66, bounds.y + bounds.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.52, bounds.y + bounds.height * 0.46, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => map.getAttribute('data-map-center')).not.toBe(beforePan);
+  await expect(map).toHaveAttribute('data-selected-route', route.id);
+  const afterPan = await map.getAttribute('data-map-center');
+  await capture(page, info, 'geometry-my01-panned');
+  await page.getByRole('button', { name: 'Fit route' }).click();
+  await expect.poll(() => map.getAttribute('data-map-center')).not.toBe(afterPan);
+  await expect(map).toHaveAttribute('data-selected-route', route.id);
+  await capture(page, info, 'geometry-my01-fit-after-pan');
+});
+
+test('every route with source geometry can be selected and replaces the previous map source', async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await stubMapStyle(page);
+  const response = await page.request.get(appUrl('data/routes.json'));
+  const routes = (await response.json()).filter((item) => item.geometry?.length);
+  await page.goto(appUrl('/'));
+  await expect(page.getByRole('searchbox', { name: 'Search routes' })).toBeVisible();
+  await page.locator('.maplibregl-canvas').waitFor({ state: 'attached', timeout: 8000 }).catch(() => {});
+  const canvasCount = await page.locator('.maplibregl-canvas').count();
+  test.skip(!canvasCount, 'This browser runtime does not expose WebGL2.');
+  const map = page.locator('[data-selected-route]');
+  const renderedModes = new Set();
+  for (const route of routes) {
+    await page.evaluate((hash) => { window.location.hash = hash; }, `#/route/${encodeURIComponent(route.groupId)}?r=${encodeURIComponent(route.id)}`);
+    await expect(map, `selected route ${route.id} (${route.code || route.name})`).toHaveAttribute('data-selected-route', route.id, { timeout: 5000 });
+    expect(Number(await map.getAttribute('data-selected-route-components'))).toBe(route.geometry.length);
+    if (!renderedModes.has(route.mode)) {
+      await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-route-features')) > 0, undefined, { timeout: 5000 });
+      renderedModes.add(route.mode);
+    }
+  }
+  await capture(page, info, 'geometry-all-routes-fit-last-record');
+});
+
 test('offline mode still loads bundled data and supports route search', async ({ page }) => {
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
@@ -286,22 +439,20 @@ test('mobile, tablet and wide desktop layouts do not overflow horizontally', asy
   }
 });
 
-test('axe reports no serious or critical issues on the map fallback and route list', async ({ page }) => {
-  test.setTimeout(90_000);
-  await page.addInitScript(noWebGL);
-  await visit(page);
-  for (const view of ['routes', 'plan', 'places', 'saved']) {
-    if (view !== 'routes') await page.getByRole('link', { name: view === 'places' ? 'Terminals' : view === 'saved' ? 'Saved' : 'Plan' }).click();
+for (const [view, navigation] of [['routes', null], ['plan', 'Plan'], ['places', 'Terminals'], ['saved', 'Saved']]) {
+  test(`axe reports no serious or critical issues on ${view} in both themes`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.addInitScript(noWebGL);
+    await visit(page);
+    if (navigation) await page.getByRole('link', { name: navigation }).click();
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(results.violations.filter((v) => ['critical', 'serious'].includes(v.impact)), `${view} has serious axe violations`).toEqual([]);
     await page.getByRole('button', { name: /Switch to (dark|light) theme/ }).click();
     await page.waitForTimeout(180); // let the short theme transition settle before measuring contrast
     const darkResults = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(darkResults.violations.filter((v) => ['critical', 'serious'].includes(v.impact)), `${view} dark theme has serious axe violations`).toEqual([]);
-    await page.getByRole('button', { name: /Switch to (dark|light) theme/ }).click();
-    await page.waitForTimeout(180);
-  }
-});
+  });
+}
 
 test('live map integration @live', async ({ page }, info) => {
   test.skip(!process.env.WAYPOINTR_LIVE_MAP, 'Only run when explicitly requested; uses the public tile provider.');

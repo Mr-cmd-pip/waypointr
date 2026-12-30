@@ -125,6 +125,12 @@ The data validator was rerun after the browser and search work: **154 routes, 0 
 No route records were merged, deleted, assigned new coordinates, given invented fares/schedules, or marked independently verified. The local search aliases added this phase resolve to existing dataset records and do not modify transportation data. Independent verification remains **unconfirmed for all 154 records**: existing OpenStreetMap provenance and dataset dates are not equivalent to current LTFRB, DOTr, local-government, or operator confirmation. Numeric fares and planner times remain modeled or source-tagged estimates as documented; do not market them as current official values.
 
 The most relevant current routing examples remain in `SCENARIO_TEST_REPORT.md`: the suspicious Colon recommendation is corrected at the explicit downtown Colon Obelisk anchor, while Talisay City Hall → SM Seaside and bare Colon → IT Park return no candidate. The high-transfer Tagbilaran → IT Park output also remains suspicious. These are coverage/ambiguity findings, not claims about actual service absence.
+
+## Geometry audit follow-up (2026-12-30)
+
+The separate segment-aware audit in [`ROUTE_GEOMETRY_AUDIT.md`](ROUTE_GEOMETRY_AUDIT.md) reproduces **20 records with disconnected geometry, 57 minimal component separations, 41 over 10 m**, and one route without geometry. It measures interior segment-to-segment closest points, rather than comparing only component endpoints. The route-by-route evidence is in [`ROUTE_GEOMETRY_RESULTS.csv`](ROUTE_GEOMETRY_RESULTS.csv).
+
+The repeated component gaps on Ceres via Toledo/Escalante, Bachelor Tours Tubigon–Surigao, jeepneys 25, 12G, 12I, 21D odd/even, 17C and 44 remain unresolved structural findings. No reliable operator geometry or source-backed land/ferry connections were available, so no coordinates were changed or gaps joined. OceanJet Cebu–Tagbilaran remains without geometry. Geometry presence or connectedness does not establish current service, road alignment, or passenger boarding permission. The separate audit found **0 `jeep_modern` route records**; the disabled filter is a coverage statement, not evidence of no modern jeepney service in Cebu.
 ## Deployment and visual refinement follow-up (2026-12-30)
 
 No transportation records were edited in this UI and deployment pass. Validation remains 154 routes, 0 structural errors, and 161 review items. The current app still has not been independently verified against live official operator records. No new fare, timetable, or service-status claims were introduced.

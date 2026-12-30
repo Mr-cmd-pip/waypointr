@@ -96,12 +96,20 @@ export default function MapView(props) {
       center: CEBU,
       zoom: 11.3,
       minZoom: 6,
-      maxBounds: [[121.5, 8.5], [126.5, 12.8]],
+      maxZoom: 19,
       attributionControl: false,
       dragRotate: false,
       pitchWithRotate: false,
     });
     mapRef.current = map;
+    const syncZoomAttribute = () => {
+      el.current?.setAttribute('data-map-zoom', map?.getZoom().toFixed(2) || '');
+      const center = map?.getCenter();
+      if (center) el.current?.setAttribute('data-map-center', `${center.lng.toFixed(5)},${center.lat.toFixed(5)}`);
+    };
+    syncZoomAttribute();
+    map.on('zoom', syncZoomAttribute);
+    map.on('moveend', syncZoomAttribute);
     map.touchZoomRotate.disableRotation();
     map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: OSM_CREDIT }), 'bottom-right');
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
@@ -132,10 +140,20 @@ export default function MapView(props) {
       if (!map) return;
       styleLoaded = true;
       if (fallbackTimer) clearTimeout(fallbackTimer);
+      el.current?.setAttribute('data-rendered-route-features', '0');
       addLayers(map);
       setReady((n) => n + 1);
       } catch (error) { reportFailure(error); }
     });
+    const syncRenderedRouteCount = () => {
+      try {
+        const visible = ['hl-line', 'hl-ferry'].filter((id) => map?.getLayer(id));
+        const count = map && visible.length ? map.queryRenderedFeatures({ layers: visible }).length : 0;
+        el.current?.setAttribute('data-rendered-route-features', String(count));
+      } catch { /* render telemetry is advisory and must never affect the map */ }
+    };
+    map.on('idle', syncRenderedRouteCount);
+    map.on('moveend', syncRenderedRouteCount);
     // If the basemap style can't load, switch to a blank style so our layers still render.
     const fallback = () => {
       if (styleLoaded) return;
@@ -265,6 +283,8 @@ export default function MapView(props) {
     /** @type {any} */ (map.getSource('routes')).setData(routesFC(props.routes));
 
     const hl = props.highlight;
+    el.current?.setAttribute('data-selected-route', hl?.route.id || '');
+    el.current?.setAttribute('data-selected-route-components', String(hl?.route.geometry.length || 0));
     const hlColor = hl ? colors[hl.route.mode] : '#000';
     for (const id of ['hl-line', 'hl-ferry']) map.setPaintProperty(id, 'line-color', hlColor);
     map.setPaintProperty('hl-stops', 'circle-stroke-color', hlColor);
@@ -338,6 +358,15 @@ export default function MapView(props) {
     map.fitBounds([[a, b], [c, d]], { padding: pad(props.padding), maxZoom: 15.5, duration: reduceMotion() ? 0 : 700 });
   }, [props.fit?.key, props.padding.bottom]);
 
+  const fitSelection = () => {
+    const map = mapRef.current;
+    const bounds = propsRef.current.fit?.bounds;
+    if (!map || !bounds) return;
+    userMoved.current = false;
+    const [a, b, c, d] = bounds;
+    map.fitBounds([[a, b], [c, d]], { padding: pad(propsRef.current.padding), maxZoom: 15.5, duration: reduceMotion() ? 0 : 500 });
+  };
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !props.focus) return;
@@ -348,6 +377,13 @@ export default function MapView(props) {
     <div className="relative h-full w-full">
       <div ref={el} className="h-full w-full" />
       <Legend />
+      {(props.highlight || props.plan.length > 0) && (
+        <button type="button" aria-label="Fit route" onClick={fitSelection}
+          style={{ bottom: `${Math.max(80, props.padding.bottom + 16)}px` }}
+          className="absolute right-4 z-[1] grid min-h-11 min-w-11 place-items-center rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-sm font-medium text-[var(--fg)] shadow-md hover:bg-[var(--bg-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]">
+          Fit route
+        </button>
+      )}
       {failed && (
         <p role="status" className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 rounded-lg bg-[var(--bg)] px-3 py-2 text-sm shadow">
           Map tiles are unavailable. Route information remains available.
@@ -456,17 +492,21 @@ function addLayers(map) {
   const casing = resolve(bg);
   const font = ['Noto Sans Regular'];
   const hasGlyphs = !!map.getStyle().glyphs; // the offline fallback style has none
-  for (const id of ['routes', 'hl', 'hl-stops', 'plan', 'plan-points', 'vehicles']) map.addSource(id, { type: 'geojson', data: EMPTY });
-  const w = (a, b) => ['interpolate', ['linear'], ['zoom'], 10, a, 16, b];
+  for (const id of ['routes', 'hl', 'hl-stops', 'plan', 'plan-points', 'vehicles']) map.addSource(id, { type: 'geojson', data: EMPTY, tolerance: 0.2, maxzoom: 19, buffer: 128 });
+  const w = (stops) => ['interpolate', ['linear'], ['zoom'], ...stops.flat()];
+  const selectedWidth = w([[6, 2.6], [8, 3], [11, 4], [14, 5], [16, 6], [19, 7.6]]);
+  const casingWidth = w([[6, 5.5], [8, 6], [11, 7], [14, 8], [16, 9], [19, 10.5]]);
+  const ferryWidth = w([[6, 1.8], [8, 2], [11, 2.7], [14, 3.4], [16, 4.1], [19, 5.2]]);
+  const selectedFerryWidth = w([[6, 2], [8, 2.3], [11, 3], [14, 3.8], [16, 4.5], [19, 5.8]]);
 
-  map.addLayer({ id: 'routes-line', type: 'line', source: 'routes', filter: ['!=', ['get', 'mode'], 'ferry'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.8, 12, 1.6, 16, 3.5], 'line-opacity': 0.75 } });
-  map.addLayer({ id: 'routes-ferry', type: 'line', source: 'routes', filter: ['==', ['get', 'mode'], 'ferry'], paint: { 'line-width': w(1.6, 3), 'line-dasharray': [2, 1.5], 'line-opacity': 0.75 } });
+  map.addLayer({ id: 'routes-line', type: 'line', source: 'routes', filter: ['!=', ['get', 'mode'], 'ferry'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': w([[6, 0.8], [9, 1.2], [12, 1.8], [16, 3], [19, 4]]), 'line-opacity': 0.75 } });
+  map.addLayer({ id: 'routes-ferry', type: 'line', source: 'routes', filter: ['==', ['get', 'mode'], 'ferry'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': ferryWidth, 'line-dasharray': [2, 1.5], 'line-opacity': 0.85 } });
   if (hasGlyphs) map.addLayer({ id: 'routes-codes', type: 'symbol', source: 'routes', minzoom: 13.5, layout: { 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-field': ['get', 'code'], 'text-font': font, 'text-size': 11, 'text-padding': 4 }, paint: { 'text-color': resolve('var(--fg)'), 'text-halo-color': casing, 'text-halo-width': 2 } });
   map.addLayer({ id: 'routes-hit', type: 'line', source: 'routes', paint: { 'line-width': 14, 'line-opacity': 0 } });
 
-  map.addLayer({ id: 'hl-casing', type: 'line', source: 'hl', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': casing, 'line-width': w(7, 11) } });
-  map.addLayer({ id: 'hl-line', type: 'line', source: 'hl', filter: ['!=', ['get', 'mode'], 'ferry'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': w(4, 6.5) } });
-  map.addLayer({ id: 'hl-ferry', type: 'line', source: 'hl', filter: ['==', ['get', 'mode'], 'ferry'], paint: { 'line-width': w(3.5, 5), 'line-dasharray': [2, 1.2] } });
+  map.addLayer({ id: 'hl-casing', type: 'line', source: 'hl', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': casing, 'line-width': casingWidth } });
+  map.addLayer({ id: 'hl-line', type: 'line', source: 'hl', filter: ['!=', ['get', 'mode'], 'ferry'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': selectedWidth } });
+  map.addLayer({ id: 'hl-ferry', type: 'line', source: 'hl', filter: ['==', ['get', 'mode'], 'ferry'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': selectedFerryWidth, 'line-dasharray': [2, 1.5] } });
   if (hasGlyphs) map.addLayer({ id: 'hl-arrows', type: 'symbol', source: 'hl', layout: { 'symbol-placement': 'line', 'symbol-spacing': 90, 'text-field': '›', 'text-font': font, 'text-size': 22, 'text-keep-upright': false, 'text-allow-overlap': true }, paint: { 'text-halo-color': casing, 'text-halo-width': 1.5 } });
   map.addLayer({ id: 'hl-stops', type: 'circle', source: 'hl-stops', paint: {
     'circle-radius': ['case', ['get', 'derived'], 2.6, 4.5],
@@ -475,9 +515,9 @@ function addLayers(map) {
   } });
   if (hasGlyphs) map.addLayer({ id: 'hl-stop-labels', type: 'symbol', source: 'hl-stops', minzoom: 14, filter: ['!', ['get', 'derived']], layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true }, paint: { 'text-color': resolve('var(--fg)'), 'text-halo-color': casing, 'text-halo-width': 1.5 } });
 
-  map.addLayer({ id: 'plan-casing', type: 'line', source: 'plan', filter: ['==', ['get', 'kind'], 'ride'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': casing, 'line-width': w(8, 11) } });
-  map.addLayer({ id: 'plan-ride', type: 'line', source: 'plan', filter: ['all', ['==', ['get', 'kind'], 'ride'], ['!=', ['get', 'mode'], 'ferry']], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': w(5, 7) } });
-  map.addLayer({ id: 'plan-ferry', type: 'line', source: 'plan', filter: ['==', ['get', 'mode'], 'ferry'], paint: { 'line-color': ['get', 'color'], 'line-width': w(4.5, 6), 'line-dasharray': [2, 1.2] } });
+  map.addLayer({ id: 'plan-casing', type: 'line', source: 'plan', filter: ['==', ['get', 'kind'], 'ride'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': casing, 'line-width': casingWidth } });
+  map.addLayer({ id: 'plan-ride', type: 'line', source: 'plan', filter: ['all', ['==', ['get', 'kind'], 'ride'], ['!=', ['get', 'mode'], 'ferry']], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': selectedWidth } });
+  map.addLayer({ id: 'plan-ferry', type: 'line', source: 'plan', filter: ['==', ['get', 'mode'], 'ferry'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': selectedFerryWidth, 'line-dasharray': [2, 1.5] } });
   // sections where OSM has no route line: thin dotted, clearly not a road path
   map.addLayer({ id: 'plan-gap', type: 'line', source: 'plan', filter: ['==', ['get', 'kind'], 'gap'], layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 2.5, 'line-opacity': 0.8, 'line-dasharray': [0.1, 2.2] } });
   map.addLayer({ id: 'plan-walk', type: 'line', source: 'plan', filter: ['==', ['get', 'kind'], 'walk'], layout: { 'line-cap': 'round' }, paint: { 'line-color': resolve('var(--fg-muted)'), 'line-width': 3.5, 'line-dasharray': [0.1, 1.8] } });

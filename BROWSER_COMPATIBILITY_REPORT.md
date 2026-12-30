@@ -104,3 +104,15 @@ The CI Lighthouse step on the first deploy installed Lighthouse but failed when 
 The UI refinement was tested against the deterministic local build, not the public production deployment. Playwright completed **42 passed, 6 skipped** across Chromium, Firefox, and WebKit. The skips are the suite's live-provider and configured production-URL cases; this run is not production map evidence. Tests exercised 320, 375, 390, 430, 768, 1024, 1280, 1440, and 1920px widths for overflow in light and dark themes. Axe checks for Routes, Plan, Terminals, and Saved in both themes found no serious or critical violations.
 
 The final local production build, 138 unit tests, typecheck, lint, dataset validation, and scenario audit passed. Lighthouse is not installed in this checkout, so no post-refinement mobile or desktop score exists. Live map provider timeouts and physical-device keyboard/touch behavior remain unverified for this redesign. See [`DESIGN_AUDIT.md`](DESIGN_AUDIT.md) for screenshots and detailed design evidence. This local change has not been deployed.
+
+## Geometry and map rendering verification (2026-12-30)
+
+The deterministic local run selected all **153 records with geometry** and confirmed selected route ID and component count after each replacement in Chromium, Firefox, and WebKit. MY01 was zoomed at 6, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, and 19, with a final Fit route action; that focused test passed in all three engines. Screenshots and limitations are documented in [`MAP_RENDERING_AUDIT.md`](MAP_RENDERING_AUDIT.md).
+
+One initial focused attempt in the restricted process sandbox failed before app/test startup: macOS browser processes reported launch/IPC permission failures or aborted. Re-running with the local browser process permission required by the environment passed. Do not interpret the initial browser-launch failure as a WayPointr regression. Full suite status is recorded after the complete run below.
+
+## Final geometry QA run (2026-12-30)
+
+The updated serial Playwright suite completed **69 passed / 3 skipped** across Chromium, Firefox, and WebKit. It includes each of the 153 geometry records at automatic fit, MY01 zoom targets 6, 8, and 10–19, mapped/unmapped reverse direction behavior, route clearing, responsive layouts, and 12 per-screen axe checks across light and dark themes. The three skips are opt-in live map integration cases, so current public tile-provider behavior is not established by this suite.
+
+After that full run, MapView began syncing its test-visible center after `moveend`, and a focused drag-pan/refit regression passed **3/3** in all engines against the rebuilt local production preview. That final focused check captures [`panned`](artifacts/screenshots/after/geometry/panned.png) and [`fit after pan`](artifacts/screenshots/after/geometry/fit-after-pan.png) screenshots. It is an additional regression, not part of the 69/3 full-run count. A three-worker experiment exceeded the exhaustive route sweep’s budget on this host; the serial configuration is the verified workflow here.
