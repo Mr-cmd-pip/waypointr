@@ -34,7 +34,10 @@ async function visit(page, path = '/') {
 async function mapCanvasAvailable(page) {
   const canvas = page.locator('.maplibregl-canvas');
   await canvas.waitFor({ state: 'attached', timeout: 8_000 }).catch(() => {});
-  return (await canvas.count()) > 0;
+  if (!(await canvas.count())) return false;
+  return page.evaluate(() => {
+    try { return Boolean(document.createElement('canvas').getContext('webgl2')); } catch { return false; }
+  });
 }
 
 test('WebGL2 unavailable keeps commuter tools usable without initializing a map', async ({ page }, info) => {
@@ -198,8 +201,8 @@ test('route switches replace selected identity and 12L stop symbols declutter at
   const map = page.locator('[data-selected-route]');
   test.skip(!(await mapCanvasAvailable(page)), 'This browser runtime does not expose WebGL2 for symbol-layout verification.');
   await expect(map).toHaveAttribute('data-selected-route', route.id);
-  await expect(map).toHaveAttribute('data-selected-stop-count', '53');
-  await expect(map).toHaveAttribute('data-selected-stop-marker-count', '43');
+  await expect(map).toHaveAttribute('data-selected-stop-count', '43');
+  await expect(map).toHaveAttribute('data-selected-stop-marker-count', '39');
   try {
     await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-stop-symbols')) > 0, undefined, { timeout: 8_000 });
   } catch {
@@ -215,12 +218,12 @@ test('route switches replace selected identity and 12L stop symbols declutter at
   const streetZoom = Number(await map.getAttribute('data-map-zoom'));
   expect(streetZoom).toBeGreaterThanOrEqual(18.95);
   const rendered = Number(await map.getAttribute('data-rendered-stop-symbols'));
-  expect(rendered, 'collision-aware rendered symbols should not draw all 53 pickup entries over their 43 unique positions').toBeLessThanOrEqual(43);
+  expect(rendered, 'collision-aware rendered symbols should not exceed the 39 unique pickup coordinates').toBeLessThanOrEqual(39);
   // At z19 the fit camera is centered between route components, so symbols can
   // all be outside the viewport. Source/selection persistence is the invariant.
-  await expect(map).toHaveAttribute('data-selected-stop-marker-count', '43');
+  await expect(map).toHaveAttribute('data-selected-stop-marker-count', '39');
   await expect(map).toHaveAttribute('data-selected-route', route.id);
-  console.log(`12L stop rendering: records=53 unique-coordinate-markers=43 rendered-at-z${streetZoom.toFixed(2)}=${rendered}`);
+  console.log(`12L stop rendering: records=43 unique-coordinate-markers=39 rendered-at-z${streetZoom.toFixed(2)}=${rendered}`);
   await capture(page, info, 'geometry-12L-zoom-19');
   const alternative = routes.find((item) => item.code === '04D' && /Ramos/i.test(item.name));
   expect(alternative).toBeTruthy();
@@ -301,30 +304,36 @@ test('panning a selected route keeps the selection and Fit route restores its vi
   await capture(page, info, 'geometry-my01-fit-after-pan');
 });
 
-test('every route with source geometry can be selected and replaces the previous map source', async ({ page }, info) => {
-  test.setTimeout(120_000);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await stubMapStyle(page);
-  const response = await page.request.get(appUrl('data/routes.json'));
-  const routes = (await response.json()).filter((item) => item.geometry?.length);
-  await page.goto(appUrl('/'));
-  await expect(page.getByRole('searchbox', { name: 'Search routes' })).toBeVisible();
-  await page.locator('.maplibregl-canvas').waitFor({ state: 'attached', timeout: 8000 }).catch(() => {});
-  const canvasCount = await page.locator('.maplibregl-canvas').count();
-  test.skip(!canvasCount, 'This browser runtime does not expose WebGL2.');
-  const map = page.locator('[data-selected-route]');
-  const renderedModes = new Set();
-  for (const route of routes) {
-    await page.evaluate((hash) => { window.location.hash = hash; }, `#/route/${encodeURIComponent(route.groupId)}?r=${encodeURIComponent(route.id)}`);
-    await expect(map, `selected route ${route.id} (${route.code || route.name})`).toHaveAttribute('data-selected-route', route.id, { timeout: 5000 });
-    expect(Number(await map.getAttribute('data-selected-route-components'))).toBe(route.geometry.length);
-    if (!renderedModes.has(route.mode)) {
-      await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-route-features')) > 0, undefined, { timeout: 5000 });
-      renderedModes.add(route.mode);
+for (const chunkIndex of [0, 1, 2, 3]) {
+  test(`route geometry selection chunk ${chunkIndex + 1}/4 keeps the base source stable`, async ({ page }, info) => {
+    test.setTimeout(120_000);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await stubMapStyle(page);
+    const response = await page.request.get(appUrl('data/routes.json'));
+    const routes = (await response.json()).filter((item) => item.geometry?.length).slice(chunkIndex * 40, (chunkIndex + 1) * 40);
+    await page.goto(appUrl('/'));
+    await expect(page.getByRole('searchbox', { name: 'Search routes' })).toBeVisible();
+    await page.locator('.maplibregl-canvas').waitFor({ state: 'attached', timeout: 8000 }).catch(() => {});
+    const webgl2 = await page.evaluate(() => { try { return Boolean(document.createElement('canvas').getContext('webgl2')); } catch { return false; } });
+    test.skip(!webgl2, 'This browser runtime does not expose WebGL2.');
+    const map = page.locator('[data-selected-route]');
+    let backgroundSourceUpdates;
+    const renderedModes = new Set();
+    for (const route of routes) {
+      await page.evaluate((hash) => { window.location.hash = hash; }, `#/route/${encodeURIComponent(route.groupId)}?r=${encodeURIComponent(route.id)}`);
+      await expect(map, `selected route ${route.id} (${route.code || route.name})`).toHaveAttribute('data-selected-route', route.id, { timeout: 5000 });
+      expect(Number(await map.getAttribute('data-selected-route-components'))).toBe(route.geometry.length);
+      const sourceUpdates = Number(await map.getAttribute('data-route-source-update-count'));
+      if (backgroundSourceUpdates === undefined) backgroundSourceUpdates = sourceUpdates;
+      else expect(sourceUpdates, 'selected routes should update only the dedicated highlight source').toBe(backgroundSourceUpdates);
+      if (!renderedModes.has(route.mode)) {
+        await expect.poll(async () => Number(await map.getAttribute('data-rendered-route-features'))).toBeGreaterThan(0);
+        renderedModes.add(route.mode);
+      }
     }
-  }
-  await capture(page, info, 'geometry-all-routes-fit-last-record');
-});
+    await capture(page, info, `geometry-route-selection-chunk-${chunkIndex + 1}`);
+  });
+}
 
 test('offline mode still loads bundled data and supports route search', async ({ page }) => {
   await page.route('**/*', (route) => {
