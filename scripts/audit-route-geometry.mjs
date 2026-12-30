@@ -73,7 +73,7 @@ const records = routes.map((r) => {
   const mode = r.mode || 'unknown';
   let recommended = 'Review route path against source relation';
   let render = lines.length
-    ? 'selected at auto-fit in 3 engines; per-record viewport intersection not asserted'
+    ? 'not individually runtime-verified; structural geometry present'
     : 'missing geometry; cannot render route line';
   if (!lines.length) recommended = 'No geometry correction without a sourced path';
   else if (mode === 'ferry' && lines.length === 1) recommended = 'Verify ferry corridor; a single component does not establish navigability';

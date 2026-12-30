@@ -66,3 +66,26 @@ The current dataset contains no `jeep_modern` records. The OSM transform already
 No road path or ferry corridor was added or snapped. There is no source-backed geometry correction in this audit. This preserves the source route records and avoids inventing connections. The reusable `npm run data:geometry` script writes the CSV. Existing structural validation remains 154 routes, 0 structural errors, and 161 general review items.
 
 Highest-value next data work is to compare route IDs/stop order against dated LTFRB Region VII / local government route documents and operator route sheets, then record a source-backed override in `data/overrides.json` or update the transformation pipeline. Until that is available, every OSM path remains unverified for current passenger service.
+
+## Current local integrity and rendering pass
+
+The structural audit was rerun against the current local files on 2026-12-30:
+
+- 154 route records; 101 grouped directory lines.
+- 153 records have usable geometry; 1 (OceanJet Cebu–Tagbilaran) has none.
+- 27 records contain multiple geometry components.
+- 20 records contain a measured component separation; the minimum-spanning-tree method finds 57 separations, 41 over 10 m.
+- 133 geometry-bearing records have no separation above 0.1 m. This is a connectivity result, not a real-world accuracy assertion.
+- 38 normalized mode/code/name keys contain 76 records. Each currently has one inbound and one outbound record; direction pairing does not establish that either path is complete or correct.
+- The 04D data has three stable group IDs: Escario/Jones has inbound and outbound records; Ramos and Magallanes are separate outbound variants. The map hit chooser now deduplicates by stable record ID instead of collapsing same-label records.
+- The 12L record has 17 geometry components, 53 route stop records, and 43 unique stop coordinates. No coordinate is changed in the data file.
+
+The enhanced `scripts/audit-map-integrity.mjs` produced 174 geometry/alignment findings. It also merged the validator’s 161 review rules into per-route rows and added 38 missing fare and 139 missing schedule notices. The final `ROUTE_DATA_REVIEW.csv` contains 639 data rows: 549 findings (0 Critical, 53 High, 157 Medium, 0 Low, 339 Informational) and 90 route records with no structural geometry finding. The validator’s 161 count remains its rule-trigger count; splitting repeated identity groups into both route records makes the exported finding rows larger.
+
+## Source-backed correction status
+
+No route geometry, ferry corridor, endpoint, or stop coordinate was corrected. OSM relation URLs are retained as dataset provenance, but they do not independently verify the current operator path or boarding permission. The 1,382 m Toledo Ceres, 613 m Bachelor Tours, jeepney component gaps, and missing OceanJet path remain open. No straight-line bridges were added. Land/water, building, and road-network overlay checks remain unverified because this pass did not have a licensed/local authoritative road and hydrography reference layer.
+
+The six stop-to-route cases were independently recalculated using point-to-segment distances in meters: APM Mall 443.1 m, Il Corso BRT Terminal 175.3 m, Cebu Pier 1 151.8 m, Cebu Pier 3 60.4 m, 02B/Pier 3 52.0 m, and Santa Fe–Medellin unnamed stop 51.5 m. Thresholds are 50 m for urban road modes/ferries and 100 m for provincial bus. These are review flags, not coordinate correction instructions; port entrance, berth and terminal building distinctions are still unresolved.
+
+The current `ROUTE_GEOMETRY_RESULTS.csv` has one row per route record and now labels rendering status as “not individually runtime-verified” instead of implying every route had previously been rendered. The per-route CSV also carries source verification caveats.

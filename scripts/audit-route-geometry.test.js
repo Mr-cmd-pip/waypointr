@@ -12,4 +12,15 @@ describe('route geometry audit', () => {
     expect(rows[0]).toContain('Duplicate segments');
     expect(rows.some((row) => row.includes('OceanJet: Cebu'))).toBe(true);
   }, 60_000);
+
+  it('runs the expanded per-record geometry and stop alignment review', () => {
+    const output = execFileSync(process.execPath, ['scripts/audit-map-integrity.mjs'], { encoding: 'utf8' });
+    expect(output).toMatch(/154 route records; 153 with usable geometry; 1 missing geometry; 27 multi-component; 20 records with measured separations; 57 MST separations; 6 stop points over mode thresholds/);
+    const rows = fs.readFileSync('ROUTE_DATA_REVIEW.csv', 'utf8').trim().split('\n');
+    expect(rows[0]).toContain('Manual review requirement');
+    expect(rows.length).toBeGreaterThan(155);
+    const report = fs.readFileSync('STOP_ALIGNMENT_AUDIT.md', 'utf8');
+    expect(report).toContain('50 m');
+    expect(report).toContain('443.');
+  }, 60_000);
 });
