@@ -61,6 +61,7 @@ describe('search', () => {
       ['CIT-U', 'Cebu Institute of Technology - University'], ['CIT University', 'Cebu Institute of Technology - University'],
       ['Fuente', 'Fuente'], ['Carbon', 'Carbon'], ['South Bus Terminal', 'Cebu South Bus Terminal'],
       ['North Bus Terminal', 'Cebu North Bus Terminal'], ['Mactan Airport', 'Mactan–Cebu International Airport'],
+      ['Hagnaya Bus Terminal', 'Hagnaya Bus Terminal'],
       ['Mactn Airport', 'Mactan–Cebu International Airport'],
     ];
     for (const [query, expected] of cases) {
@@ -69,6 +70,9 @@ describe('search', () => {
     const colon = searchLocations(index, 'Colon');
     expect(colon.some((hit) => hit.name === 'Colon')).toBe(true);
     expect(colon.some((hit) => hit.name === 'Colon Obelisk')).toBe(true);
+    const hagnaya = searchLocations(index, 'Hagnaya').filter((hit) => hit.name === 'Hagnaya');
+    expect(hagnaya.length).toBeGreaterThanOrEqual(2);
+    expect(hagnaya.every((hit) => hit.detail?.includes(','))).toBe(true);
   }, 30_000);
 
   it('keeps USC and USJ-R campus aliases distinguishable', () => {

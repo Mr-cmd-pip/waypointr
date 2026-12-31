@@ -64,7 +64,9 @@ const A = {
   airport: choose('Mactan Airport', 'Mactan–Cebu International Airport'),
   opon: choose('Opon Old Jeepney Terminal', 'Opon Old Jeepney Terminal'),
   tamiya: choose('Tamiya Terminal', 'Tamiya Terminal'),
-  hagnaya: choose('Hagnaya', 'Hagnaya'),
+  // “Hagnaya” matches two same-named landmarks. Use the named bus terminal
+  // because it is the explicit endpoint of the mapped Cebu coach routes.
+  hagnaya: choose('Hagnaya Bus Terminal', 'Hagnaya Bus Terminal'),
   maya: choose('Maya Bus Terminal', 'Maya Bus Terminal'),
   samboan: choose('Samboan Municipal Hall', 'Samboan Municipal Hall'),
   pier1: choose('Cebu Pier 1', 'Cebu Pier 1'),

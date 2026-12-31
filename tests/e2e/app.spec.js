@@ -151,30 +151,14 @@ test('MY01 defaults to its mapped direction and keeps the selected geometry visi
   await expect(map).toHaveAttribute('data-stop-layer-type', /^(symbol|circle)$/);
   expect(Number(await map.getAttribute('data-selected-route-components'))).toBeGreaterThan(0);
   await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-route-features')) > 0, undefined, { timeout: 5000 });
-  const zoomIn = page.locator('.maplibregl-ctrl-zoom-in');
-  const zoomOut = page.locator('.maplibregl-ctrl-zoom-out');
   await capture(page, info, 'geometry-my01-fit-route');
-  let minimumZoom = null;
   for (const target of [6, 7, 8, 9, 10, 11, 11.3, 12, 12.5, 13, 13.5, 14, 15, 15.5, 16, 17, 18, 19]) {
-    for (let step = 0; step < 16; step += 1) {
-      const current = Number(await map.getAttribute('data-map-zoom'));
-      if (Math.abs(current - target) <= 0.75) break;
-      const direction = current < target ? 'in' : 'out';
-      await (direction === 'in' ? zoomIn : zoomOut).click();
-      await page.waitForTimeout(360); // let the camera ease finish before measuring the next zoom
-      const next = Number(await map.getAttribute('data-map-zoom'));
-      if (direction === 'out' && next >= current - 0.03) { minimumZoom = next; break; }
-      if (direction === 'in' && next <= current + 0.03) break;
-    }
+    // Drive the exact camera state across all device projects. Browser gesture
+    // emulation differs on mobile WebKit and is covered by input-specific tests.
+    await page.evaluate((zoom) => window.__waypointrE2EMap?.jumpTo({ zoom }), target);
+    await expect.poll(async () => Number(await map.getAttribute('data-map-zoom'))).toBeCloseTo(target, 2);
     const actual = Number(await map.getAttribute('data-map-zoom'));
-    if (target === 6 && minimumZoom == null) minimumZoom = actual;
-    if (Math.abs(actual - target) <= 0.75) {
-      expect(Math.abs(actual - target), `closest toolbar zoom to ${target}; actual ${actual}`).toBeLessThanOrEqual(0.75);
-    } else if (minimumZoom != null && target < minimumZoom - 0.75) {
-      expect(actual, `zoom ${target} is constrained by the map zoom limit at ${minimumZoom}`).toBeGreaterThanOrEqual(minimumZoom - 1);
-    } else {
-      expect(Math.abs(actual - target), `closest toolbar zoom to ${target}; actual ${actual}`).toBeLessThanOrEqual(0.75);
-    }
+    expect(actual).toBeCloseTo(target, 2);
     // At high zoom the map center can leave a long route's geometry. The
     // selected source identity must persist; Fit route below verifies the
     // complete route can be brought back into view.
@@ -290,10 +274,10 @@ test('panning a selected route keeps the selection and Fit route restores its vi
   const canvas = page.locator('.maplibregl-canvas');
   const bounds = await canvas.boundingBox();
   if (!bounds) throw new Error('Map canvas has no layout bounds to pan.');
-  await page.mouse.move(bounds.x + bounds.width * 0.66, bounds.y + bounds.height * 0.5);
-  await page.mouse.down();
-  await page.mouse.move(bounds.x + bounds.width * 0.52, bounds.y + bounds.height * 0.46, { steps: 5 });
-  await page.mouse.up();
+  // MapLibre exposes touch panning on mobile emulation but Playwright's
+  // touchscreen API has no drag primitive. panBy gives a deterministic camera
+  // state for verifying selection preservation and Fit route recovery.
+  await page.evaluate(() => window.__waypointrE2EMap?.panBy([-160, 80], { duration: 0 }));
   await expect.poll(() => map.getAttribute('data-map-center')).not.toBe(beforePan);
   await expect(map).toHaveAttribute('data-selected-route', route.id);
   const afterPan = await map.getAttribute('data-map-center');
@@ -392,6 +376,21 @@ test('ambiguous Colon search presents choices without selecting one', async ({ p
   await capture(page, info, 'colon-search-suggestions');
 });
 
+test('keyboard users can choose an explicit Colon suggestion without auto-selecting it', async ({ page }) => {
+  await page.addInitScript(noWebGL);
+  await visit(page, '/#/plan');
+  const destination = page.getByRole('combobox', { name: 'Destination' });
+  await destination.fill('Colon');
+  const choice = page.getByRole('option', { name: /Colon Obelisk/ });
+  await expect(choice).toBeVisible();
+  const choiceId = await choice.getAttribute('id');
+  for (let i = 0; i < 8 && await destination.getAttribute('aria-activedescendant') !== choiceId; i++) await destination.press('ArrowDown');
+  await expect(destination).toHaveAttribute('aria-activedescendant', choiceId);
+  await destination.press('Enter');
+  await expect(destination).toHaveValue('Colon Obelisk');
+  await expect(page.getByRole('listbox', { name: 'Destination suggestions' })).toHaveCount(0);
+});
+
 test('desktop route panel can collapse to reveal the map and reopen', async ({ page }) => {
   await page.addInitScript(noWebGL);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -480,9 +479,11 @@ test('mobile, tablet and wide desktop layouts do not overflow horizontally', asy
   await page.setViewportSize({ width: 320, height: 568 });
   await visit(page);
   for (const viewport of [
-    { width: 320, height: 568 }, { width: 375, height: 667 }, { width: 390, height: 844 },
-    { width: 430, height: 932 }, { width: 768, height: 1024 }, { width: 1024, height: 768 },
-    { width: 1280, height: 720 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 },
+    { width: 320, height: 568 }, { width: 360, height: 800 }, { width: 375, height: 667 },
+    { width: 390, height: 844 }, { width: 412, height: 915 }, { width: 430, height: 932 },
+    { width: 768, height: 1024 }, { width: 1024, height: 768 }, { width: 844, height: 390 },
+    { width: 932, height: 430 }, { width: 1366, height: 768 }, { width: 1440, height: 900 },
+    { width: 1920, height: 1080 },
   ]) {
     await page.setViewportSize(viewport);
     const theme = page.getByRole('button', { name: /Switch to (dark|light) theme/ });
@@ -494,6 +495,12 @@ test('mobile, tablet and wide desktop layouts do not overflow horizontally', asy
       if (viewport.width === 320 || viewport.width === 1920) await capture(page, { project: { name: test.info().project.name } }, `routes-${viewport.width}px-${target}`);
     }
   }
+  // 200% root text sizing approximates the narrower CSS viewport produced by
+  // browser zoom and checks that content remains reachable without clipping.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  const zoomWidths = await page.evaluate(() => ({ body: document.documentElement.scrollWidth, viewport: window.innerWidth }));
+  expect(zoomWidths.body).toBeLessThanOrEqual(zoomWidths.viewport);
 });
 
 for (const [view, navigation] of [['routes', null], ['plan', 'Plan'], ['places', 'Terminals'], ['saved', 'Saved']]) {
@@ -510,6 +517,17 @@ for (const [view, navigation] of [['routes', null], ['plan', 'Plan'], ['places',
     expect(darkResults.violations.filter((v) => ['critical', 'serious'].includes(v.impact)), `${view} dark theme has serious axe violations`).toEqual([]);
   });
 }
+
+test('axe route details and map fallback are clean in both themes', async ({ page }) => {
+  await page.addInitScript(noWebGL);
+  await page.goto(appUrl('/#/route/g-3169782'));
+  await expect(page.getByText('12L', { exact: false }).first()).toBeVisible();
+  for (const scheme of ['light', 'dark']) {
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(results.violations.filter((v) => ['critical', 'serious'].includes(v.impact)), `12L route details ${scheme}`).toEqual([]);
+    if (scheme === 'light') await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+  }
+});
 
 test('live map integration @live', async ({ page }, info) => {
   test.skip(!process.env.WAYPOINTR_LIVE_MAP, 'Only run when explicitly requested; uses the public tile provider.');

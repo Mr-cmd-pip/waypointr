@@ -1,6 +1,6 @@
 # Scenario failure analysis
 
-Generated 2026-12-31T05:10:27.671Z. This is an offline graph audit, not field validation.
+Generated 2026-12-31T10:47:53.584Z. This is an offline graph audit, not field validation.
 
 ## Previous 32-scenario outcomes reconciled
 
@@ -10,14 +10,12 @@ Generated 2026-12-31T05:10:27.671Z. This is an offline graph audit, not field va
 
 ## New scenario run
 
-169 scenario-time rows were generated in [JOURNEY_SCENARIOS.csv](JOURNEY_SCENARIOS.csv), covering 39 named origin/destination pair definitions in both directions with two departure-time profiles, plus edge fixtures. Outcomes: valid supported itinerary: 2; plausible but unverified itinerary: 132; correctly unavailable: 5; insufficient data: 28; search resolution failure: 2; routing algorithm failure: 0. Standard journeys were run at Monday 07:30 and Sunday 14:00 Philippine time; the scheduled-after-hours edge case was also tested at Monday 22:00.
+169 scenario-time rows were generated in [JOURNEY_SCENARIOS.csv](JOURNEY_SCENARIOS.csv), covering 39 named origin/destination pair definitions in both directions with two departure-time profiles, plus edge fixtures. Outcomes: valid supported itinerary: 2; plausible but unverified itinerary: 136; correctly unavailable: 5; insufficient data: 24; search resolution failure: 2; routing algorithm failure: 0. Standard journeys were run at Monday 07:30 and Sunday 14:00 Philippine time; the scheduled-after-hours edge case was also tested at Monday 22:00.
 
 ## Every non-candidate outcome
 
 - **Talisay City → Colon** (talisay-colon): insufficient data. No connected itinerary was returned from the current mapped graph; this does not prove real-world service absence.
 - **Colon → Talisay City** (colon-talisay): insufficient data. No connected itinerary was returned from the current mapped graph; this does not prove real-world service absence.
-- **Cebu City → Hagnaya** (north-hagnaya): insufficient data. No connected itinerary was returned from the current mapped graph; this does not prove real-world service absence.
-- **Hagnaya → Cebu City** (hagnaya-north): insufficient data. No connected itinerary was returned from the current mapped graph; this does not prove real-world service absence.
 - **Maya → Cebu City** (maya-north): insufficient data. No connected itinerary was returned from the current mapped graph; this does not prove real-world service absence.
 - **Cebu City → Samboan** (south-samboan): insufficient data. No connected itinerary was returned from the current mapped graph; this does not prove real-world service absence.
 - **Samboan → Cebu City** (samboan-south): insufficient data. No connected itinerary was returned from the current mapped graph; this does not prove real-world service absence.

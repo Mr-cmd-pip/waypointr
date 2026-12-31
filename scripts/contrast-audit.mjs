@@ -3,8 +3,8 @@
  * WCAG contrast audit for the mode colours.
  * - Route lines vs basemap land/water and road colours (non-text: ≥ 3:1, WCAG 1.4.11)
  * - Chip text vs chip background (text: ≥ 4.5:1, WCAG 1.4.3)
- * Colours are read from src/index.css; basemap colours from the OpenFreeMap styles.
- *   node scripts/contrast-audit.mjs
+ * Route/chip tokens are read from src/index.css. Live basemap sampling is opt-in:
+ *   WAYPOINTR_LIVE_CONTRAST=1 node scripts/contrast-audit.mjs
  */
 import { readFileSync } from 'node:fs';
 
@@ -48,7 +48,11 @@ function toHex(c) {
   return null;
 }
 
-const maps = { light: await basemap('positron'), dark: await basemap('dark') };
+let maps = null;
+if (process.env.WAYPOINTR_LIVE_CONTRAST === '1') {
+  try { maps = { light: await basemap('positron'), dark: await basemap('dark') }; }
+  catch (e) { console.log(`Live basemap contrast unavailable: ${e?.cause?.code || e?.message || e}`); }
+}
 let fails = 0;
 const row = (label, r, min) => {
   const ok = r >= min;
@@ -56,10 +60,10 @@ const row = (label, r, min) => {
   return `${ok ? 'pass' : 'FAIL'}  ${r.toFixed(2).padStart(5)}:1  ${label}`;
 };
 for (const scheme of ['light', 'dark']) {
-  console.log(`\n${scheme.toUpperCase()} basemap`, JSON.stringify(maps[scheme]));
+  console.log(`\n${scheme.toUpperCase()} basemap`, maps ? JSON.stringify(maps[scheme]) : 'not sampled (offline deterministic mode)');
   for (const m of MODES) {
     const line = tok(`m-${m}`)[scheme];
-    for (const [k, bg] of Object.entries(maps[scheme])) if (bg) console.log(row(`${m} line ${line} vs ${k} ${bg}`, ratio(line, bg), 3));
+    for (const [k, bg] of Object.entries(maps?.[scheme] || {})) if (bg) console.log(row(`${m} line ${line} vs ${k} ${bg}`, ratio(line, bg), 3));
     console.log(row(`${m} chip text`, ratio(tok(`m-${m}-fg`)[scheme], tok(`m-${m}-bg`)[scheme]), 4.5));
   }
   console.log(row('muted text on page', ratio(tok('fg-muted')[scheme], tok('bg')[scheme]), 4.5));
