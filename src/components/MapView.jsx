@@ -10,6 +10,7 @@ import { kindLabel } from '../hooks/useTransitData.js';
 import { href } from '../lib/router.js';
 import { isWebGLInitializationError } from '../lib/webgl.js';
 import { mapRouteProperties, uniqueMapRouteHits, uniqueStopFeatures } from '../lib/mapRoutes.js';
+import { groupScreenMarkers } from '../lib/mapMarkers.js';
 
 /**
  * Basemap: OpenFreeMap vector tiles (OpenStreetMap data, no API key).
@@ -61,6 +62,8 @@ export default function MapView(props) {
   propsRef.current = props;
   const [ready, setReady] = useState(0); // bumps on every style load
   const placeMarkers = useRef(/** @type {maplibregl.Marker[]} */ ([]));
+  const placeClusters = useRef(new Map());
+  const placeByMarker = useRef(/** @type {WeakMap<maplibregl.Marker, import('../data/schema.js').Place>} */ (new WeakMap()));
   const endpointMarkers = useRef(/** @type {Record<string, maplibregl.Marker>} */ ({}));
   const routeSourceCache = useRef({ ready: -1, routes: null, updates: 0 });
   const [failed, setFailed] = useState(false);
@@ -73,6 +76,8 @@ export default function MapView(props) {
     /** @type {ReturnType<typeof setTimeout>|null} */ let contextTimer = null;
     let fatalReported = false;
     let styleLoaded = false;
+    let markerFrame = 0;
+    let resizeObserver = null;
     const reportFailure = (error) => {
       if (fatalReported) return;
       fatalReported = true;
@@ -105,6 +110,15 @@ export default function MapView(props) {
       pitchWithRotate: false,
     });
     mapRef.current = map;
+    if (import.meta.env.MODE === 'e2e') {
+      Object.assign(window, { __waypointrE2EMap: map });
+    }
+    if (typeof ResizeObserver !== 'undefined' && el.current) {
+      resizeObserver = new ResizeObserver(() => {
+        try { map?.resize(); } catch (error) { reportFailure(error); }
+      });
+      resizeObserver.observe(el.current);
+    }
     const syncZoomAttribute = () => {
       el.current?.setAttribute('data-map-zoom', map?.getZoom().toFixed(2) || '');
       const center = map?.getCenter();
@@ -168,7 +182,11 @@ export default function MapView(props) {
         el.current?.setAttribute('data-stop-query-error', String(error));
       }
     };
-    map.on('idle', syncRenderedRouteCount);
+    map.on('idle', () => {
+      const count = Number(el.current?.dataset.mapIdleCount || 0) + 1;
+      el.current?.setAttribute('data-map-idle-count', String(count));
+      syncRenderedRouteCount();
+    });
     // If the basemap style can't load, switch to a blank style so our layers still render.
     const fallback = () => {
       if (styleLoaded) return;
@@ -192,6 +210,12 @@ export default function MapView(props) {
       return uniqueMapRouteHits(features.map((feature) => feature.properties || {}));
     };
     const popup = new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: '260px', className: 'wp-popup' });
+    let popupReturnFocus = null;
+    popup.on('close', () => {
+      const target = popupReturnFocus;
+      popupReturnFocus = null;
+      if (target?.isConnected) target.focus();
+    });
     const hover = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'wp-popup wp-hover', offset: 12 });
 
     map.on('click', (e) => {
@@ -206,6 +230,8 @@ export default function MapView(props) {
       else if (hits.length > 1) {
         // several lines share this street: let the user choose
         const root = document.createElement('div');
+        root.setAttribute('role', 'dialog');
+        root.setAttribute('aria-label', 'Transit routes at this location');
         const title = document.createElement('p');
         title.className = 'wp-popup-title';
         title.textContent = `${hits.length} matching route${hits.length === 1 ? '' : 's'}`;
@@ -230,11 +256,18 @@ export default function MapView(props) {
           detail.textContent = [h.from && h.to ? `${h.from} → ${h.to}` : h.name, h.direction, h.operator].filter(Boolean).join(' · ');
           b.replaceChildren(titleText, detail);
           b.setAttribute('aria-label', `Show ${h.label || h.name}, ${MODE_META[h.mode]?.label || h.mode}${h.from && h.to ? `, ${h.from} to ${h.to}` : ''}${h.direction ? `, ${h.direction}` : ''}${h.operator ? `, operated by ${h.operator}` : ''}`);
-          b.addEventListener('click', () => popup.remove());
+          b.addEventListener('click', () => { popupReturnFocus = null; popup.remove(); });
           list.appendChild(b);
         }
         root.appendChild(list);
+        popupReturnFocus = map.getCanvas();
         popup.setLngLat(e.lngLat).setDOMContent(root).addTo(map);
+        root.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            popup.remove();
+          }
+        });
         /** @type {HTMLElement|null} */ (list.querySelector('a'))?.focus();
       }
     });
@@ -247,25 +280,37 @@ export default function MapView(props) {
       hover.setLngLat(e.lngLat).setText(text).addTo(map);
     });
     map.getCanvas().addEventListener('mouseleave', () => hover.remove());
+    const scheduleMarkerVisibility = () => {
+      if (markerFrame) return;
+      markerFrame = requestAnimationFrame(() => {
+        markerFrame = 0;
+        updateMarkerVisibility(map, placeMarkers.current, placeClusters.current);
+      });
+    };
+    map.on('move', scheduleMarkerVisibility);
     map.on('moveend', () => {
-      updateMarkerVisibility(map, placeMarkers.current);
+      scheduleMarkerVisibility();
       syncRenderedRouteCount();
     });
-    map.on('resize', () => updateMarkerVisibility(map, placeMarkers.current));
+    map.on('resize', scheduleMarkerVisibility);
     map.on('movestart', (e) => { if (e.originalEvent) userMoved.current = true; });
     return () => {
       if (fallbackTimer) clearTimeout(fallbackTimer);
       if (contextTimer) clearTimeout(contextTimer);
+      if (markerFrame) cancelAnimationFrame(markerFrame);
+      resizeObserver?.disconnect();
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
       window.removeEventListener('error', onWindowError);
       window.removeEventListener('unhandledrejection', onUnhandledRejection);
       if (mapRef.current === map) mapRef.current = null;
+      if (import.meta.env.MODE === 'e2e' && window.__waypointrE2EMap === map) delete window.__waypointrE2EMap;
       map?.remove();
     };
     } catch (error) {
       if (fallbackTimer) clearTimeout(fallbackTimer);
       if (contextTimer) clearTimeout(contextTimer);
+      resizeObserver?.disconnect();
       window.removeEventListener('error', onWindowError);
       window.removeEventListener('unhandledrejection', onUnhandledRejection);
       try { map?.remove(); } catch { /* partially initialized map */ }
@@ -351,6 +396,59 @@ export default function MapView(props) {
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+    const clusterFor = (btn) => {
+      const ids = (btn.dataset.clusterPlaceIds || '').split('|').filter(Boolean);
+      return placeClusters.current.get(btn)
+        || placeMarkers.current.filter((candidate) => ids.includes(candidate.getElement().dataset.placeId));
+    };
+    const showPlaceChooser = (btn, marker) => {
+      const group = clusterFor(btn);
+      if (!group || group.length < 2) return false;
+      const root = document.createElement('div');
+      root.setAttribute('role', 'dialog');
+      root.setAttribute('aria-label', 'Nearby terminals and ports');
+      const title = document.createElement('p');
+      title.className = 'wp-popup-title';
+      title.textContent = `${group.length} nearby locations`;
+      root.appendChild(title);
+      const list = document.createElement('div');
+      list.className = 'wp-popup-list';
+      list.setAttribute('aria-label', 'Choose a nearby terminal or port');
+      for (const item of group) {
+        const place = placeByMarker.current.get(item);
+        if (!place) continue;
+        const link = document.createElement('a');
+        link.href = href('place', place.id);
+        link.className = 'mode-chip wp-popup-chip';
+        const name = document.createElement('strong');
+        name.textContent = place.name;
+        const detail = document.createElement('span');
+        detail.className = 'wp-popup-route-detail';
+        detail.textContent = kindLabel(place.kind);
+        link.append(name, detail);
+        list.appendChild(link);
+      }
+      root.appendChild(list);
+      let navigating = false;
+      list.addEventListener('click', (event) => {
+        if (event.target instanceof Element && event.target.closest('a')) navigating = true;
+      });
+      const chooser = new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: 'min(320px, calc(100vw - 24px))', className: 'wp-popup' })
+        .setLngLat(marker.getLngLat()).setDOMContent(root).addTo(map);
+      btn.setAttribute('aria-expanded', 'true');
+      chooser.on('close', () => {
+        btn.setAttribute('aria-expanded', 'false');
+        if (!navigating && btn.isConnected) btn.focus();
+      });
+      root.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          chooser.remove();
+        }
+      });
+      list.querySelector('a')?.focus();
+      return true;
+    };
     placeMarkers.current.forEach((m) => m.remove());
     placeMarkers.current = props.places.map((p) => {
       // links (not buttons): they navigate, and support Cmd/Ctrl/middle-click
@@ -359,15 +457,35 @@ export default function MapView(props) {
       btn.href = href('place', p.id);
       btn.className = 'wp-marker';
       btn.dataset.featured = String(!!p.featured);
+      btn.dataset.placeId = p.id;
+      btn.dataset.priority = String(p.featured ? 3 : (p.kind === 'port' || p.kind === 'ferry_terminal' ? 2 : 1));
       btn.setAttribute('aria-label', `${p.name}, ${kindLabel(p.kind)}`);
+      btn.dataset.originalLabel = `${p.name}, ${kindLabel(p.kind)}`;
       btn.title = p.name;
       btn.innerHTML = `<span style="display:grid;place-items:center;width:${p.featured ? 30 : 24}px;height:${p.featured ? 30 : 24}px;border-radius:${ferry ? '50%' : '7px'};background:var(--bg);color:${ferry ? 'var(--m-ferry)' : 'var(--fg)'};border:2px solid currentColor;box-shadow:0 1px 3px rgb(0 0 0/.25)">${ferry ? modeIconMarkup.ferry : modeIconMarkup.bus}</span>`;
-      btn.addEventListener('click', (e) => e.stopPropagation()); // don't also trigger a map click
+      const marker = new maplibregl.Marker({ element: btn }).setLngLat(p.coord).addTo(map);
+      placeByMarker.current.set(marker, p);
+      btn.addEventListener('click', (event) => {
+        event.stopPropagation(); // do not also trigger a route hit test
+        // Keyboard-activated links can report a non-zero synthetic button in
+        // Firefox; only modified activations should bypass the chooser.
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (clusterFor(btn).length > 1) {
+          event.preventDefault();
+          showPlaceChooser(btn, marker);
+        }
+      });
+      btn.addEventListener('keydown', (event) => {
+        if ((event.key === 'Enter' || event.key === ' ') && clusterFor(btn).length > 1) {
+          event.preventDefault();
+          showPlaceChooser(btn, marker);
+        }
+      });
       btn.addEventListener('focus', () => { btn.style.zIndex = '20'; });
       btn.addEventListener('blur', () => { btn.style.zIndex = '1'; });
-      return new maplibregl.Marker({ element: btn }).setLngLat(p.coord).addTo(map);
+      return marker;
     });
-    updateMarkerVisibility(map, placeMarkers.current);
+    updateMarkerVisibility(map, placeMarkers.current, placeClusters.current);
   }, [props.places]);
 
   /* ---- origin / destination ---- */
@@ -521,13 +639,13 @@ function routesFC(routes) {
   };
 }
 
-function updateMarkerVisibility(map, markers) {
+function updateMarkerVisibility(map, markers, clusterMap) {
   const z = map.getZoom();
   const markerSize = Math.max(22, 32 - Math.max(0, z - 10) * 1.1);
-  const kept = [];
-  // featured places first, so they win a collision
-  const order = [...markers].sort((a, b) => (b.getElement().dataset.featured === 'true') - (a.getElement().dataset.featured === 'true'));
-  for (const m of order) {
+  const candidates = [];
+  const canvas = map.getCanvas();
+  clusterMap.clear();
+  for (const m of markers) {
     const el = m.getElement();
     const threshold = el.dataset.featured === 'true' ? 9 : 11;
     const show = z >= threshold;
@@ -541,23 +659,82 @@ function updateMarkerVisibility(map, markers) {
       shape.style.height = `${markerSize}px`;
     }
     el.style.opacity = String(opacity);
-    el.style.pointerEvents = show && opacity >= 0.5 ? 'auto' : 'none';
-    el.setAttribute('aria-hidden', String(!show || opacity < 0.5));
+    el.style.pointerEvents = 'none';
+    el.setAttribute('aria-hidden', 'true');
     el.style.transition = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'none' : 'opacity 120ms ease-out';
-    if (show) {
-      const pt = map.project(m.getLngLat());
-      const collision = kept.some((k) => Math.abs(k.x - pt.x) < markerSize && Math.abs(k.y - pt.y) < markerSize);
-      if (!collision) kept.push(pt);
-      else {
-        // Keep overlapping markers in the keyboard order. Focusing one lifts
-        // that exact-position marker above its peers without moving its point.
-        el.style.zIndex = el.matches(':focus') ? '20' : '1';
-      }
-      el.dataset.colliding = String(collision);
-    }
     el.style.visibility = show ? 'visible' : 'hidden';
-    el.tabIndex = show && opacity >= 0.5 ? 0 : -1;
+    el.tabIndex = -1;
+    if (show && opacity >= 0.5) {
+      const pt = map.project(m.getLngLat());
+      if (pt.x >= -markerSize && pt.y >= -markerSize && pt.x <= canvas.clientWidth + markerSize && pt.y <= canvas.clientHeight + markerSize) {
+        candidates.push({ id: el.dataset.placeId, marker: m, point: pt, priority: Number(el.dataset.priority) || 0 });
+      }
+    }
   }
+
+  const groups = groupScreenMarkers(candidates, markerSize);
+  let collisionGroups = 0;
+  let hiddenCollisions = 0;
+  for (const group of groups) {
+    const [primary, ...overlapping] = group;
+    const primaryElement = primary.marker.getElement();
+    if (group.length > 1) {
+      collisionGroups += 1;
+      clusterMap.set(primaryElement, group.map((item) => item.marker));
+    }
+    for (const item of group) {
+      const el = item.marker.getElement();
+      const isPrimary = item === primary;
+      const badge = el.querySelector('.wp-marker-count');
+      if (isPrimary) {
+        el.dataset.colliding = String(group.length > 1);
+        el.dataset.clusterSize = String(group.length);
+        el.style.visibility = 'visible';
+        el.style.pointerEvents = 'auto';
+        el.setAttribute('aria-hidden', 'false');
+        el.tabIndex = 0;
+        if (group.length > 1) {
+          el.dataset.clusterPlaceIds = group.map((item) => item.marker.getElement().dataset.placeId).join('|');
+          const label = `${group.length} nearby transit locations. Activate to choose a terminal or port.`;
+          el.setAttribute('aria-label', label);
+          el.title = label;
+          el.setAttribute('aria-haspopup', 'dialog');
+          if (badge) badge.textContent = String(group.length);
+          else {
+            const count = document.createElement('span');
+            count.className = 'wp-marker-count';
+            count.setAttribute('aria-hidden', 'true');
+            count.textContent = String(group.length);
+            el.appendChild(count);
+          }
+        } else {
+          delete el.dataset.clusterPlaceIds;
+          el.setAttribute('aria-label', el.dataset.originalLabel);
+          el.title = el.dataset.originalLabel.split(',')[0];
+          el.removeAttribute('aria-haspopup');
+          badge?.remove();
+        }
+      } else {
+        hiddenCollisions += 1;
+        el.dataset.colliding = 'true';
+        el.dataset.clusterSize = String(group.length);
+        delete el.dataset.clusterPlaceIds;
+        el.style.visibility = 'hidden';
+        el.style.pointerEvents = 'none';
+        el.setAttribute('aria-hidden', 'true');
+        el.removeAttribute('aria-haspopup');
+        el.tabIndex = -1;
+        badge?.remove();
+      }
+    }
+    if (overlapping.length && primaryElement.matches(':focus')) primaryElement.style.zIndex = '20';
+    else primaryElement.style.zIndex = '1';
+  }
+
+  const container = map.getContainer();
+  container.dataset.placeMarkerVisibleCount = String(candidates.length - hiddenCollisions);
+  container.dataset.placeMarkerClusterCount = String(collisionGroups);
+  container.dataset.placeMarkerHiddenCollisionCount = String(hiddenCollisions);
 }
 
 /** Our layers, re-added after every style change. @param {maplibregl.Map} map */
@@ -616,11 +793,13 @@ function addLayers(map) {
     // cannot multiply repeated pickup records (12L has 53 records/43 points).
     map.addLayer({ id: 'hl-stops-detailed', type: 'symbol', source: 'hl-stops', minzoom: 16, filter: ['!', ['get', 'derived']], layout: {
       'text-field': '●', 'text-font': font, 'text-size': w([[16, 13], [19, 16]]),
-      'text-padding': 3, 'text-allow-overlap': true, 'text-ignore-placement': true,
+      'text-padding': 3, 'text-allow-overlap': false, 'text-ignore-placement': false,
+      'symbol-sort-key': ['case', ['get', 'derived'], 1, 0],
     }, paint: { 'text-color': resolve('var(--fg)'), 'text-halo-color': casing, 'text-halo-width': 1.8 } });
     map.addLayer({ id: 'hl-stops-derived-detailed', type: 'symbol', source: 'hl-stops', minzoom: 16, filter: ['==', ['get', 'derived'], true], layout: {
       'text-field': '·', 'text-font': font, 'text-size': w([[16, 13], [19, 16]]),
-      'text-padding': 3, 'text-allow-overlap': true, 'text-ignore-placement': true,
+      'text-padding': 3, 'text-allow-overlap': false, 'text-ignore-placement': false,
+      'symbol-sort-key': ['case', ['get', 'derived'], 1, 0],
     }, paint: { 'text-opacity': w([[16, 0.82], [19, 1]]), 'text-color': resolve('var(--fg)'), 'text-halo-color': casing, 'text-halo-width': 1.8 } });
   }
   else map.addLayer({ id: 'hl-stops', type: 'circle', source: 'hl-stops', paint: {
