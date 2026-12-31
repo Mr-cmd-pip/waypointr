@@ -52,6 +52,8 @@ export default function App() {
 
   const view = TAB_OF[loc.view] ? loc.view : 'routes';
   const tab = TAB_OF[view];
+  const selectedRouteParam = loc.params.get('r') || '';
+  const reverseRouteParam = loc.params.get('rev') || '';
 
   // Keep the route list's search and filters in the URL (replace, not push, so typing
   // doesn't flood history) so reloads and shared links restore them.
@@ -187,6 +189,14 @@ export default function App() {
     addEventListener('keydown', esc);
     return () => removeEventListener('keydown', esc);
   }, [picking]);
+
+  // New panel pages should start at their heading, even if the previous route
+  // or itinerary had been scrolled near its end.
+  useEffect(() => {
+    const panel = document.getElementById('panel');
+    const scroller = panel && panel.scrollHeight > panel.clientHeight ? panel : panel?.parentElement;
+    if (scroller) scroller.scrollTop = 0;
+  }, [view, loc.id, selectedRouteParam, reverseRouteParam]);
 
   /* ---------- handlers ---------- */
   const onRouteClick = useCallback((id) => {

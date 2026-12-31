@@ -463,6 +463,13 @@ test('captures routes, terminals, saved, trip planner and theme screens', async 
   await page.getByRole('button', { name: /\d+ min/ }).first().click();
   const timeline = page.getByRole('list', { name: 'Step-by-step journey' });
   await expect(timeline).toBeVisible();
+  const selectedItinerary = page.locator('.itinerary-card.is-selected .itinerary-select');
+  await expect(selectedItinerary).toHaveAttribute('aria-expanded', 'true');
+  await expect(selectedItinerary).toHaveAttribute('aria-controls', /journey-steps-\d+/);
+  await expect(page.locator('.itinerary-card.is-selected').getByText('Recommended')).toBeVisible();
+  await expect(page.locator('.itinerary-card.is-selected').getByText('Selected', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Show step 1 on map' }).click();
+  await expect(page.locator('.journey-step[aria-current="step"]')).toHaveCount(1);
   await page.locator('.itinerary-card.is-selected').evaluate((card) => {
     const panel = document.getElementById('panel');
     const scroller = panel.scrollHeight > panel.clientHeight ? panel : panel.parentElement;
@@ -472,6 +479,64 @@ test('captures routes, terminals, saved, trip planner and theme screens', async 
   const theme = page.getByRole('button', { name: /Switch to (dark|light) theme/ });
   await theme.click();
   await capture(page, info, 'theme-toggled');
+});
+
+test('mobile sheet exposes three labeled snap states by keyboard and drag', async ({ page }) => {
+  await page.addInitScript(noWebGL);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await visit(page, '/#/plan');
+  const sheet = page.getByRole('region', { name: 'WayPointr panel' });
+  const handle = page.locator('[data-handle]');
+  await expect(sheet).toHaveAttribute('data-sheet-snap', 'half');
+  await expect(handle).toHaveAccessibleName('Expand panel, currently half open');
+  await expect(handle).toHaveAttribute('aria-controls', 'waypointr-panel-content');
+  await expect(handle).toHaveAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown');
+  expect(await handle.evaluate((node) => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+
+  await handle.press('ArrowDown');
+  await expect(sheet).toHaveAttribute('data-sheet-snap', 'peek');
+  await expect(handle).toHaveAttribute('aria-expanded', 'false');
+  await expect(handle).toHaveAccessibleName('Expand panel, currently collapsed');
+  await handle.press('ArrowUp');
+  await expect(sheet).toHaveAttribute('data-sheet-snap', 'half');
+
+  const box = await handle.boundingBox();
+  if (!box) throw new Error('Bottom sheet handle has no visible bounds.');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y - 190, { steps: 6 });
+  await page.mouse.up();
+  await expect(sheet).toHaveAttribute('data-sheet-snap', 'full');
+  await expect(handle).toHaveAccessibleName('Collapse panel, currently fully expanded');
+
+  await page.setViewportSize({ width: 390, height: 600 });
+  await expect.poll(() => sheet.evaluate((node) => Math.round(node.getBoundingClientRect().height))).toBe(544);
+});
+
+test('panel navigation resets the previous page scroll position', async ({ page }) => {
+  await page.addInitScript(noWebGL);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await visit(page);
+  const getScroller = () => page.evaluate(() => {
+    const panel = document.getElementById('panel');
+    return panel && panel.scrollHeight > panel.clientHeight ? panel : panel?.parentElement;
+  });
+  await page.evaluate(() => {
+    const panel = document.getElementById('panel');
+    const scroller = panel && panel.scrollHeight > panel.clientHeight ? panel : panel?.parentElement;
+    if (scroller) scroller.scrollTop = Math.min(500, scroller.scrollHeight - scroller.clientHeight);
+  });
+  expect(await getScroller()).toBeTruthy();
+  await expect.poll(() => page.evaluate(() => {
+    const panel = document.getElementById('panel');
+    return (panel && panel.scrollHeight > panel.clientHeight ? panel : panel?.parentElement)?.scrollTop || 0;
+  })).toBeGreaterThan(0);
+  await page.evaluate(() => document.querySelector('a[href="#/plan"]')?.click());
+  await expect(page.getByRole('heading', { name: 'Where are you going?' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => {
+    const panel = document.getElementById('panel');
+    return (panel && panel.scrollHeight > panel.clientHeight ? panel : panel?.parentElement)?.scrollTop || 0;
+  })).toBe(0);
 });
 
 test('mobile, tablet and wide desktop layouts do not overflow horizontally', async ({ page }) => {

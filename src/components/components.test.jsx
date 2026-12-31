@@ -82,6 +82,11 @@ describe('TripPlanner', () => {
     expect(screen.getAllByText(/₱18 est\./).length).toBeGreaterThan(0);
     expect(screen.getByText(/evening rush hour/)).toBeTruthy();
     expect(screen.getByText(/get 20% off/)).toBeTruthy();
+    expect(screen.getByText('Recommended')).toBeTruthy();
+    expect(screen.getByText('Selected')).toBeTruthy();
+    const selected = screen.getByRole('button', { expanded: true });
+    expect(selected.getAttribute('aria-controls')).toBe('journey-steps-0');
+    expect(document.getElementById('journey-steps-0')).toBeTruthy();
   });
 
   it('says "Fare unverified" when a ride has no fare', () => {

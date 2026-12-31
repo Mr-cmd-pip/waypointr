@@ -50,9 +50,10 @@ function Steps({ option, data, selectedStep, onStepSelect }) {
   return (
     <ol className="journey-timeline" aria-label="Step-by-step journey">
       {option.legs.map((l, i) => {
+        const focused = selectedStep === i;
         if (l.type === 'walk') {
           return (
-            <li key={i} className="journey-step" data-kind="walk">
+            <li key={i} className={`journey-step${focused ? ' is-focused' : ''}`} aria-current={focused ? 'step' : undefined} data-kind="walk">
               <span className="journey-step-marker" aria-hidden="true"><Icon.Walk size={16} /></span>
               <div className="journey-step-content">
                 <span className="journey-step-label">Walk · {formatDistance(l.distM)} · ~{formatDuration(l.min)}</span>
@@ -65,7 +66,7 @@ function Steps({ option, data, selectedStep, onStepSelect }) {
         }
         if (l.type === 'local') {
           return (
-            <li key={i} className="journey-step" data-kind="local">
+            <li key={i} className={`journey-step${focused ? ' is-focused' : ''}`} aria-current={focused ? 'step' : undefined} data-kind="local">
               <span className="journey-step-marker" aria-hidden="true"><Icon.Local size={16} /></span>
               <div className="journey-step-content">
                 <span className="journey-step-label">Local connection · inferred</span>
@@ -78,7 +79,7 @@ function Steps({ option, data, selectedStep, onStepSelect }) {
         }
         const r = data.routeById.get(l.routeId);
         return (
-          <li key={i} className="journey-step" data-kind="ride">
+          <li key={i} className={`journey-step${focused ? ' is-focused' : ''}`} aria-current={focused ? 'step' : undefined} data-kind="ride">
             <span className="journey-step-marker" aria-hidden="true"><ModeIcon mode={r.mode} size={16} /></span>
             <div className="journey-step-content min-w-0">
               <span className="journey-step-label">Ride · {MODE_META[r.mode].label}{l.reversed ? ' · reverse direction' : ''}</span>
@@ -219,18 +220,22 @@ export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwa
           </div>
         ) : (
           <>
-            <div className="planner-results-heading"><div><p className="eyebrow">Your journey</p><h3>{result.options.length} route option{result.options.length === 1 ? '' : 's'}</h3></div><span className="planner-results-hint">Select to see steps</span></div>
+            <div className="planner-results-heading"><div><p className="eyebrow">Your journey</p><h3>{result.options.length} route option{result.options.length === 1 ? '' : 's'}</h3></div><span className="planner-results-hint">Compare options · steps below</span></div>
             <ul className="itinerary-list">
               {result.options.map((o, i) => {
                 const on = i === selected;
                 const rides = o.legs.filter((l) => l.type === 'ride');
                 const moving = o.legs.filter((l) => l.type !== 'walk');
+                const labels = o.labels || [];
+                const stepsId = `journey-steps-${i}`;
                 return (
                   <li key={o.signature} className={`itinerary-card ${on ? 'is-selected' : ''}`}>
-                    <button type="button" onClick={() => onSelect(i)} aria-expanded={on} className="itinerary-select">
-                      {o.labels?.length > 0 && (
+                    <button type="button" onClick={() => onSelect(i)} aria-expanded={on} aria-controls={on ? stepsId : undefined} className="itinerary-select">
+                      {(i === 0 || on || labels.length > 0) && (
                         <span className="itinerary-labels">
-                          {o.labels.map((lb) => <span key={lb} className="itinerary-label">{LABELS[lb]}</span>)}
+                          {i === 0 && <span className="itinerary-label itinerary-label-recommended">Recommended</span>}
+                          {on && <span className="itinerary-label itinerary-label-selected">Selected</span>}
+                          {labels.map((lb) => <span key={lb} className="itinerary-label">{LABELS[lb]}</span>)}
                         </span>
                       )}
                       <span className="itinerary-summary">
@@ -258,7 +263,7 @@ export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwa
                         {formatDistance(o.walkM)} walk · service status unconfirmed
                       </span>
                     </button>
-                    {on && <Steps option={o} data={data} selectedStep={selectedStep} onStepSelect={onStepSelect} />}
+                    {on && <div id={stepsId} className="itinerary-details"><Steps option={o} data={data} selectedStep={selectedStep} onStepSelect={onStepSelect} /></div>}
                   </li>
                 );
               })}

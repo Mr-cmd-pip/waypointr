@@ -296,7 +296,10 @@ a, button, input, select, textarea, label, [role='option'] {
 .itinerary-select:hover { background: var(--surface-active); }
 .itinerary-labels { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 7px; }
 .itinerary-label { display: inline-flex; min-height: 22px; align-items: center; padding: 0 8px; border-radius: 5px; background: var(--brand-wash); color: var(--brand-strong); font-size: 11px; font-weight: 700; }
+.itinerary-label-recommended { border: 1px solid color-mix(in srgb, var(--brand) 22%, transparent); }
+.itinerary-label-selected { background: var(--brand); color: #fff; }
 :root:has(> head > meta[name='color-scheme'][content='dark']) .itinerary-label { color: #ff8797; }
+:root:has(> head > meta[name='color-scheme'][content='dark']) .itinerary-label-selected { color: #fff; }
 .itinerary-summary { display: flex; align-items: baseline; gap: 8px; }
 .itinerary-duration { font-family: var(--font-display); font-size: 25px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
 .itinerary-clock { color: var(--fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -307,6 +310,8 @@ a, button, input, select, textarea, label, [role='option'] {
 .journey-timeline { position: relative; display: grid; gap: 0; margin: 0 13px; padding: 5px 0 14px; list-style: none; }
 .journey-timeline::before { position: absolute; top: 18px; bottom: 31px; left: 11px; width: 1px; background: var(--border); content: ''; }
 .journey-step { position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 9px 0; }
+.journey-step.is-focused { margin-inline: -7px; padding-inline: 7px; border-radius: 9px; background: var(--brand-wash); }
+.journey-step.is-focused .journey-step-marker { border-color: var(--brand); color: var(--brand); }
 .journey-step-marker { position: relative; z-index: 1; display: grid; width: 24px; height: 24px; place-items: center; border: 1px solid var(--border); border-radius: 50%; background: var(--surface-raised); color: var(--fg-muted); }
 .journey-step[data-kind='ride'] .journey-step-marker { border-color: color-mix(in srgb, var(--brand) 38%, var(--border)); background: var(--brand-wash); color: var(--brand); }
 .journey-step-content { min-width: 0; padding-top: 1px; font-size: 13px; line-height: 1.4; }
