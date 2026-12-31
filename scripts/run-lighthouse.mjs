@@ -10,7 +10,10 @@ const chromeLauncher = createRequire(import.meta.url)('chrome-launcher');
 const url = 'http://127.0.0.1:4174';
 const artifacts = 'artifacts/lighthouse';
 await mkdir(artifacts, { recursive: true });
-const server = spawn(process.execPath, ['./node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '4174', '--strictPort'], { stdio: 'ignore' });
+// Playwright may leave/reuse the project's preview on 4173. Vite uses a
+// project-wide preview lock, so explicitly bypass it for this isolated 4174
+// process rather than silently failing readiness when both audits run nearby.
+const server = spawn(process.execPath, ['./node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '4174', '--strictPort', '--bypass-lock'], { stdio: 'ignore' });
 let chrome;
 try {
   let ready = false;
