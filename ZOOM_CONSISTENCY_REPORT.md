@@ -41,3 +41,19 @@ The selected route can leave the visible viewport during manual zoom if the map 
 - [12L street zoom](artifacts/screenshots/after/map-audit/12L-zoom-19.png)
 
 Screenshots are local and not deployed.
+
+## Phase 3 live all-zoom verification
+
+The exact camera test now uses the e2e-only MapLibre instance to jump to the requested zoom, centers on a coordinate from the route's longest geometry component, waits for the next MapLibre render, verifies the achieved camera center and zoom, and polls `queryRenderedFeatures` for the selected route. It does not wait for global tile `idle`, which can remain pending while the camera requests new tiles.
+
+The live representative test passed in Chromium, Firefox and WebKit. Each browser completed **83 checks**: four representative services (12L, CEBRT, Ceres provincial bus, ferry) at all 14 integer zooms 6–19, plus 27 forward/reverse fractional checks for 12L around the specified thresholds. All camera zooms were within 0.005 of target, and all selected routes intersected the viewport according to MapLibre rendered-feature queries.
+
+| Browser | Checks | Style/tile responses | Non-200 | Request cancellations during camera changes |
+|---|---:|---:|---:|---:|
+| Chromium | 83 | 248 | 0 | 0 |
+| Firefox | 83 | 107 | 0 | 244 (`NS_BINDING_ABORTED`) |
+| WebKit | 83 | 151 | 0 | 142 (`cancelled`) |
+
+All completed public style/tile responses were HTTP 200. Firefox and WebKit cancellation counts are in-flight tile requests canceled as the camera moved to another zoom; they are distinct from failed HTTP responses. The Playwright test also asserted no browser console errors. Evidence JSON and actual WebGL screenshots are saved per browser in `artifacts/screenshots/phase3/after/<browser>/`.
+
+The live sweep covers representative modes, not every route geometry at every zoom. The 153 geometry-bearing records were separately selected in the deterministic all-route Firefox chunk suite (four chunks passed), which proves selection/source integrity but is not a 153 × 14 live raster comparison. Touch pinch, landscape orientation and dedicated-GPU performance remain unverified.
