@@ -71,3 +71,7 @@ The static scenario audit remains 29/32 with candidates and 31/32 anchor pairs r
 ## Current deployment note (2026-12-30)
 
 No scenario result or service claim changed. Static audit remains 29/32 candidates and 31/32 anchor pairs. Production Chromium smoke verifies interface behavior, not real-world correctness of any route output.
+
+## Phase 4 expanded journey-time audit (2026-12-31)
+
+The offline generator `npm run data:journeys` now writes 169 rows to `JOURNEY_SCENARIOS.csv`. This includes 39 named OD pair definitions and their reverse directions at two Manila-local times, plus same-place, short-walk, ambiguous/unresolved, coverage, mode-filter, and scheduled-after-hours edge cases. Results are 132 plausible but unverified, 5 correctly unavailable under the local model/configuration, 28 insufficient-data, 2 search-resolution failures, 2 supported same-place outcomes, and 0 classified algorithm failures. The after-hours row checks the mapped Cebu–Hilongos schedule specifically; it is distinct from other alternative ferry candidates that may be shown for Cebu–Hilongos. See `SCENARIO_FAILURE_ANALYSIS.md` for the three previously unsuccessful scenario explanations. Candidates remain algorithmic and are not proof of service.

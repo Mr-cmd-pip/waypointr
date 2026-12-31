@@ -141,3 +141,9 @@ The Pages release and production map checks do not validate service truth. No ro
 ## Local design refinement follow-up (2026-12-30)
 
 No route records, fare values, schedule values, service statuses, or routing rules changed in the local product-design refinement. Validation remains **154 routes, 0 structural errors, 161 review findings**. The 38 repeated identity keys (76 records), geometry and source review flags, and absent independent official verification remain open. The current interface makes mapped / unconfirmed service status and unavailable fare information more scannable, but this presentation does not increase underlying evidence quality. See [`DESIGN_AUDIT.md`](DESIGN_AUDIT.md).
+
+## Phase 4 current validation reconciliation (2026-12-31)
+
+A fresh `npm run data:validate` reports **154 records, 0 structural errors, and 132 review items**. The historical `ROUTE_REVIEW_REGISTRY.csv` retains 168 findings: 55 reclassified because array-adjacency overstates the nearest full-segment gap, 32 still open with components over 500 m apart, and 81 other open findings. The older “113 open” figure is those 32 + 81. This registry count, current validator count, prior 161 count, and 520 map-rendering findings use different rules and overlap; they are not totals to add together. No source geometry, route record, stop, fare, or schedule was changed in this phase.
+
+Current mode coverage is 101 traditional jeepney, 6 city bus, 18 provincial bus, and 29 ferry records; no separate modern-jeepney record exists. Geometry is present on 153/154, numeric/formula fare on 116/154, and schedule metadata on 15/154. None of these coverage counts independently verifies operating service or current route accuracy.

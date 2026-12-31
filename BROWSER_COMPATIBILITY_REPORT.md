@@ -126,3 +126,9 @@ The first browser-quality workflow for `c85466b` completed its non-browser check
 The corrected browser-quality workflow [`52698547486`](https://github.com/Mr-cmd-pip/waypointr/actions/runs/52698547486) succeeded for `51ac021f34acad501b2e34f623e2a91f6ddf18dc`: **61 passed, 14 skipped, 0 failed**. Skips were 3 opt-in live checks, 3 production-tagged checks without a configured production base URL, and 8 map-specific Firefox checks where GitHub’s headless Firefox did not expose WebGL2. Direct deployed live integration was separately run and passed in all three engines above.
 
 CI Lighthouse reported identical mobile and desktop scores: **Performance 71, Accessibility 100, Best Practices 100, SEO 92**. Performance and SEO missed the stated 90/95 targets; Lighthouse artifacts are attached to the workflow run. No claim of a 90+ performance score is made.
+
+## Phase 4 local browser attempt (2026-12-31)
+
+The updated production build was served locally. One focused Chromium Playwright regression (`offline mode still loads bundled data and supports route search`) passed when the runner could start its browser. The full suite did not complete in this environment: the unprivileged run failed to bind `127.0.0.1:4173` with `EPERM`; the escalated broad run remained silent and was stopped; a subsequent unprivileged browser launch failed at Chromium startup with macOS `MachPortRendezvousServer ... Permission denied (1100)`. A later permission review timed out before a second broad run could start. These are runner restrictions, not evidence that the affected assertions passed or failed.
+
+Consequently, Phase 4 changes have **not** been fully rerun in Chromium, Firefox, or WebKit, and Phase 4 axe/browser accessibility checks were not rerun. The prior Phase 3 results above remain valid for their commit and must not be attributed to this modified build. No Phase 4 screenshots or live tile verification are claimed.

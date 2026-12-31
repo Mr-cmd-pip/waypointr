@@ -76,3 +76,9 @@ No route eligibility, ranking, or graph logic changed in this pass. The prior Co
 ## Current deployment note (2026-12-30)
 
 No routing graph or recommendation weights changed in this deployment/UI phase. The local 138-unit-test suite and 32-scenario audit still pass. A live map screenshot verifies rendering only; it does not verify that a mapped transit itinerary operates in Cebu.
+
+## Phase 4 routing follow-up (2026-12-31)
+
+The planner now excludes PTv1/derived combined-direction land routes from actionable direction patterns, splits land patterns across geometry components, avoids generic boardability inferred from bus geometry samples, and disallows synthetic reverse directions without a mapped counterpart. Exact named mapped endpoints outside broad region polygons can connect only at the explicitly mapped point. A direct walk that is both shorter and faster suppresses a transit detour. Scheduled paths and local times are evaluated in Asia/Manila with a bounded next departure.
+
+The expanded audit has **169 journey-time rows** covering **39 named OD pair definitions in both directions**, two time profiles, and edge cases. See `JOURNEY_SCENARIOS.csv`. Counts: 132 plausible but unverified, 5 unavailable in the local model/configuration, 28 insufficient data, 2 search-resolution failures, 2 supported zero-distance cases, and 0 algorithm failures. No route service is independently verified.
