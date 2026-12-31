@@ -37,3 +37,17 @@ The opt-in test `tests/e2e/phase5-visual.spec.js` captures matched sets and chec
 ## Limitations
 
 No live tile provider screenshot is included in the 42-image set. Fonts use the browser’s available system UI face. Physical devices and all-engine screenshot diffs are outside this capture run. Playwright’s deterministic fixture and automated axe checks do not establish real-world transit correctness or replace manual assistive-technology testing.
+
+## Phase 5.5 workflow review
+
+The original 42/42 Phase 5 image pairs remain unchanged. New Phase 5.5 images are in `artifacts/screenshots/phase5.5/before/` and `after/`. This set adds 12L route search and combined overview, the Ramos 04D variant, CIT-U → Ayala recommendations and selected timeline step, ambiguous Fuente suggestions, a transfer, a ferry, an unavailable mode-filter state, Pier 1 terminal, saved 12L, and mobile sheet states. Capture fixtures are intentionally deterministic and do not represent live tiles. The mobile captures explicitly set theme before saving; both light and dark collapsed/expanded after states are present.
+
+Observed fixes: the selected recommendation now names both “Recommended” and “Selected”; its details relationship is explicit to assistive technology. The focused timeline leg has a visible active state. The sheet target is 44px, keyboard snap controls announce their state, quick drag is tracked after the pointer leaves the handle, and the sheet responds to visual viewport changes. Panel navigation returns new views to their start.
+
+The original before workflow capture was taken before these code changes. Its screenshots are retained as historical evidence; the current after directory includes two additional mobile theme states. Deterministic screenshot evidence does not certify MapLibre tile styling or real-road alignment.
+
+## Consolidated Phase 5.5 regression result
+
+The final full production E2E run completed in **15.6 minutes: 175 passed, 0 failed, 40 skipped**. It ran Chromium, Firefox, WebKit, Mobile Chromium and Mobile WebKit. All deterministic route/map fixture tests, mobile sheet drag/keyboard tests, navigation scroll reset, responsive checks and axe tests passed. The 40 skips are intentional: 25 live public tile tests (five definitions across five projects), five deployed URL tests (explicit base URL not configured), and ten screenshot captures (two opt-in capture specs across five projects). The Phase 5.5 capture spec was separately run in Chromium and passed, producing matched workflow evidence plus two additional mobile theme states.
+
+The Phase 5.5 Lighthouse audit was run from the local production build after fixing a Vite project preview-lock conflict. Current scores and network limitations are recorded in `PERFORMANCE_BASELINE.md`; these are not live tile scores.

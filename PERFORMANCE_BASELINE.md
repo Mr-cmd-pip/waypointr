@@ -31,3 +31,14 @@ Lighthouse is not installed (`npm ls lighthouse --depth=0` is empty); `npm run a
 ## Repeatability
 
 Run `npm run routing:benchmark` and `npm run routing:stress`. The stress seed is `0x57a921`. Compare on the same machine/runtime and dataset before interpreting changes. Tile-provider network latency and real-world transport performance are outside these measurements.
+
+## Phase 5.5 Lighthouse update (2027-01-01)
+
+Lighthouse 13.9.1 is now a development-only dependency. `npm run audit:lighthouse` runs against a local regular production build using Chromium and a Vite preview on 127.0.0.1:4174. Its preview uses Vite `--bypass-lock` because Playwright can keep a same-project preview on 4173 alive.
+
+| Preset | Performance | Accessibility | Best practices | SEO |
+|---|---:|---:|---:|---:|
+| Desktop | 69 | 100 | 100 | 92 |
+| Mobile | 69 | 100 | 100 | 92 |
+
+These are single local runs, not before/after performance evidence. The external style/tile host could not resolve in this environment; map fallback/network behavior can affect the measured page and live-map performance is not established. Performance remains below the requested 90 target; performance optimization is reserved for Phase 6. Accessibility score is an automated Lighthouse result, not WCAG certification. HTML reports are generated under the ignored `artifacts/lighthouse/` directory.
