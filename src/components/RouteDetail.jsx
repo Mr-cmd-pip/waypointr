@@ -147,13 +147,19 @@ export default function RouteDetail({ data, group, variants, variant, onFocus, f
         <dt className="text-[var(--fg-muted)]">Operator</dt>
         <dd>{r.operator || <Unverified />}</dd>
         <dt className="text-[var(--fg-muted)]">Fare</dt>
-        <dd>{variant.status === 'combined' && r.fare?.formula ? <>
-          <span>Estimated rule: {peso(r.fare.formula.base)} base; distance fare applies</span>
-          <details className="mt-1 text-sm text-[var(--fg-muted)]">
-            <summary className="min-h-9 cursor-pointer font-medium text-[var(--focus)]">Fare rule and sources</summary>
-            <FareText fare={r.fare} discounts={data.meta.discounts} />
-          </details>
-        </> : <FareText fare={r.fare} discounts={data.meta.discounts} />}</dd>
+        <dd>
+          {r.fare ? <>
+            <span>{r.fare.formula
+              ? variant.status === 'combined'
+                ? `Estimated rule: ${peso(r.fare.formula.base)} base; distance fare applies`
+                : `${peso(r.fare.formula.base)} base fare; distance fare applies (estimate)`
+              : r.fare.text || <Unverified>Fare details unverified</Unverified>}</span>
+            <details className="route-data-disclosure mt-1 text-sm text-[var(--fg-muted)]">
+              <summary className="min-h-9 cursor-pointer font-medium text-[var(--focus)]">Fare rule and sources</summary>
+              <FareText fare={r.fare} discounts={data.meta.discounts} />
+            </details>
+          </> : <Unverified>Fare unverified</Unverified>}
+        </dd>
         <dt className="text-[var(--fg-muted)]">Schedule</dt>
         <dd><ScheduleText schedule={r.schedule} manual={r.source.type === 'manual'} /></dd>
         <dt className="text-[var(--fg-muted)]">{variant.status === 'combined' ? 'Mapped geometry' : 'Length'}</dt>

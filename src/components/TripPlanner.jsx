@@ -136,12 +136,14 @@ export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwa
         <p className="page-description">Compare mapped services and see each step before you go.</p>
       </div>
       <div className="planner-endpoints">
-        <div className="relative space-y-2">
+        <div className="space-y-0">
           <LocationInput label="Starting point" letter="A" value={from} index={index} saved={favs.places} pickAvailable={canPickOnMap} onChange={onFrom}
             onPickOnMap={() => onPick(picking === 'from' ? null : 'from')} picking={picking === 'from'} onLocate={() => onLocate('from')} />
-          <button type="button" aria-label="Swap starting point and destination" onClick={onSwap} className="planner-swap">
-            <Icon.Swap size={17} />
-          </button>
+          <div className="planner-swap-row">
+            <button type="button" aria-label="Swap starting point and destination" onClick={onSwap} className="planner-swap">
+              <Icon.Swap size={16} /><span>Swap</span>
+            </button>
+          </div>
           <LocationInput label="Destination" letter="B" value={to} index={index} saved={favs.places} pickAvailable={canPickOnMap} nearbyCoord={from?.name === 'My location' ? from.coord : undefined} onChange={onTo}
             onPickOnMap={() => onPick(picking === 'to' ? null : 'to')} picking={picking === 'to'} onLocate={() => onLocate('to')} />
         </div>

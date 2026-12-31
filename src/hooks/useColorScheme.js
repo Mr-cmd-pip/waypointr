@@ -5,7 +5,7 @@ const meta = () => document.querySelector('meta[name="color-scheme"]');
 const systemDark = () => matchMedia('(prefers-color-scheme: dark)').matches;
 
 /** Browser-chrome colours; must match --bg in index.css. */
-const THEME_COLOR = { light: '#f6f8fa', dark: '#0e1726' };
+const THEME_COLOR = { light: '#f8f7f2', dark: '#11171d' };
 
 /**
  * Keep <meta name="theme-color"> in step with the page. The two metas in

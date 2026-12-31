@@ -575,7 +575,7 @@ export default function MapView(props) {
 
 /** Mode legend: icon + label + line sample (ferry dashed), so colour is never the only cue. */
 function Legend() {
-  const [open, setOpen] = useState(() => matchMedia('(min-width: 900px)').matches);
+  const [open, setOpen] = useState(false);
   return (
     <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-[max(0.75rem,env(safe-area-inset-left))] z-[1] max-w-[13rem] rounded-md border border-[var(--border)] bg-[var(--bg)] text-sm">
       <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex min-h-10 w-full items-center justify-between gap-3 px-3 font-medium">

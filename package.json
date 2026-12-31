@@ -15,6 +15,7 @@
     "test:e2e:run": "playwright test --workers=1",
     "test:e2e:desktop": "playwright test --workers=1 --project=chromium --project=firefox --project=webkit",
     "test:e2e:mobile": "playwright test --workers=1 --project=mobile-chromium --project=mobile-webkit",
+    "test:e2e:visual": "playwright test tests/e2e/phase5-visual.spec.js --project=chromium --workers=1",
     "test:e2e:live": "npm run build:e2e && WAYPOINTR_LIVE_MAP=1 playwright test --grep @live --workers=1",
     "lint": "eslint src scripts tests *.config.js",
     "audit:lighthouse": "node scripts/run-lighthouse.mjs",

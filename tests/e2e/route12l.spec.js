@@ -37,6 +37,11 @@ test('12L is presented as a combined overview without invented direction details
   await expect(page.getByText(/43 sampled entries at 39 unique coordinates/)).toBeVisible();
   await expect(page.getByText(/14\.2 km across the relation; per-direction distance unavailable/)).toBeVisible();
   await expect(page.getByText(/Estimated rule: ₱14 base; distance fare applies/)).toBeVisible();
+  const fareDisclosure = page.locator('details.route-data-disclosure');
+  await expect(fareDisclosure).not.toHaveAttribute('open', '');
+  await page.getByText('Fare rule and sources', { exact: true }).click();
+  await expect(fareDisclosure).toHaveAttribute('open', '');
+  await expect(page.getByText(/first .* km, then/)).toBeVisible();
   await expect(page.getByText(/Ayala.*→.*Escario|Escario.*→.*Ayala/)).toHaveCount(0);
 });
 

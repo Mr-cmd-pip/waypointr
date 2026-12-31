@@ -74,8 +74,13 @@ test('overlapping terminal markers collapse into an accessible chooser and resto
   await page.route('https://tiles.openfreemap.org/styles/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixtureStyle) }));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(app('/'));
-  const map = page.locator('[data-selected-route]');
+  // On this unselected initial view, data-selected-route is added by the
+  // post-style effect. Select the stable readiness attribute first so a slow
+  // mobile WebGL startup is awaited instead of treating its late attribute as
+  // a missing map.
+  const map = page.locator('[data-map-ready]');
   await expect(map).toHaveAttribute('data-map-ready', 'true');
+  await expect(map).toHaveAttribute('data-selected-route', '');
   for (let i = 0; i < 3; i += 1) {
     await page.locator('.maplibregl-ctrl-zoom-in').click();
     await page.waitForTimeout(280);
