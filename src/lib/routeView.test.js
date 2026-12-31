@@ -10,8 +10,8 @@ const stopById = new Map([
 const base = { stops: [{ stopId: 'c' }, { stopId: 't' }], from: 'Colon', to: 'Talamban', geometry: [] };
 
 describe('directionVariants', () => {
-  it('PTv1 relation yields both directions from one relation', () => {
-    const v = directionVariants([{ ...base, id: 'r', direction: 'both', reverseMapped: true }], stopById);
+  it('an explicitly bidirectional relation can be shown in both directions', () => {
+    const v = directionVariants([{ ...base, id: 'r', direction: 'both', reverseMapped: true, ptVersion: 2, mode: 'jeep_traditional' }], stopById);
     expect(v.map((x) => [x.label, x.from, x.to, x.status])).toEqual([
       ['outbound', 'Colon', 'Talamban', 'same-relation'],
       ['inbound', 'Talamban', 'Colon', 'same-relation'],
@@ -24,6 +24,10 @@ describe('directionVariants', () => {
     expect(variants[0]).toMatchObject({ key: '12l', label: 'combined', status: 'combined', reversed: false });
     expect(resolveVariant(variants, '12l~rev')).toMatchObject({ key: '12l', reversed: false, status: 'combined' });
     expect(orderedStops(route, false, stopById).map((item) => item.stopId)).toEqual(['c', 't']);
+  });
+  it('treats PTv1 relations with named stop members as combined when direction is not established', () => {
+    const route = { ...base, id: 'ptv1', direction: 'both', reverseMapped: true, ptVersion: 1, stopsSource: 'osm', mode: 'jeep_traditional' };
+    expect(directionVariants([route], stopById).map((item) => item.status)).toEqual(['combined']);
   });
   it('does not synthesize directions for unsequenced legacy combined jeepney relations', () => {
     for (const id of ['22I', '21D-odd', '21D-even']) {

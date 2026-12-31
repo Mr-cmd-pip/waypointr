@@ -37,10 +37,10 @@ describe('graph', () => {
   it('does not add a reverse pattern when the opposite direction is mapped separately', () => {
     expect(g.patterns.filter((p) => p.routeId === 'a').length).toBe(1);
   });
-  it('does not infer PTv1 passenger directions but keeps explicitly unmapped returns assumed', () => {
+  it('does not infer PTv1 passenger directions or reverse an unmapped return', () => {
     const g2 = buildGraph([route('v1', ['a1', 'a2'], { direction: 'both', ptVersion: 1, stopsSource: 'derived' }), route('ow', ['b1', 'b2'], { reverseMapped: false })], stops);
     const pats = g2.patterns.map((p) => [p.routeId, p.reversed, p.assumed]);
-    expect(pats).toEqual([['ow', false, false], ['ow', true, true]]);
+    expect(pats).toEqual([['ow', false, false]]);
   });
 
   it('excludes unsequenced non-ferry combined routes even when protocol metadata is absent', () => {
@@ -48,6 +48,17 @@ describe('graph', () => {
       const graph = buildGraph([route(id, ['a1', 'a2'], { direction: 'both', ptVersion: null, stopsSource: 'derived' })], stops);
       expect(graph.patterns).toEqual([]);
     }
+  });
+
+  it('splits a land route at disconnected geometry components instead of making a ride jump', () => {
+    const gappy = route('gappy', ['a1', 'a2', 'b2', 'b3'], {
+      geometry: [[P(0, 0), P(0.01, 0)], [P(0.0203, 0.01), P(0.0203, 0.02)]],
+    });
+    const graph = buildGraph([gappy], stops);
+    expect(graph.patterns.filter((p) => p.routeId === 'gappy').map((p) => p.stopIdx.map((i) => graph.stops[i].id)))
+      .toEqual([['a1', 'a2'], ['b2', 'b3']]);
+    const options = planTrip(graph, { coord: P(0.01, 0) }, { coord: P(0.0203, 0.01) });
+    expect(options.filter((o) => o.legs.some((l) => l.type === 'ride'))).toEqual([]);
   });
 
   it('does not make geometry-sampled bus points available for boarding', () => {
@@ -67,6 +78,8 @@ describe('graph', () => {
 
   it('keeps sampled boarding points available for local jeepney routes', () => {
     const jeep = route('jeep', ['a1', 'a2', 'a3'], {
+      stopsSource: 'mixed',
+      geometry: [[P(0, 0), P(0.01, 0), P(0.02, 0)]],
       stops: [
         { stopId: 'a1', role: 'stop' },
         { stopId: 'a2', role: 'derived' },
@@ -156,10 +169,22 @@ describe('planTrip', () => {
     const opts = planTrip(g, { coord: P(0, 0) }, { coord: P(0.0203, 0.02) }, { modes: ['ferry'] });
     expect(opts.filter((o) => o.signature !== 'walk')).toEqual([]);
   });
-  it('flags assumed reverse trips', () => {
+  it('does not offer a one-way return without a mapped opposite direction', () => {
     const g2 = buildGraph([route('ow', ['a1', 'a2', 'a3'], { reverseMapped: false })], stops);
     const [opt] = planTrip(g2, { coord: P(0.02, 0) }, { coord: P(0, 0) }).filter((o) => o.signature !== 'walk');
-    expect(opt.legs.find((l) => l.type === 'ride').assumed).toBe(true);
+    expect(opt).toBeUndefined();
+  });
+
+  it('allows an exact mapped ferry stop outside broad land coverage without inventing last-mile access', () => {
+    const ports = [
+      { id: 'p1', name: 'Pier outside coverage', coord: [0, 0], derived: false, routeIds: ['f'], source: { type: 'osm' }, lastVerified: null },
+      { id: 'p2', name: 'Remote port', coord: [0.1, 0], derived: false, routeIds: ['f'], source: { type: 'osm' }, lastVerified: null },
+    ];
+    const ferry = route('f', ['p1', 'p2'], { mode: 'ferry', direction: 'both', from: 'Pier', to: 'Remote port' });
+    const graph = buildGraph([ferry], ports);
+    const options = planTrip(graph, { coord: ports[0].coord }, { coord: ports[1].coord });
+    expect(options.some((o) => o.legs.some((l) => l.type === 'ride' && l.routeId === 'f'))).toBe(true);
+    expect(graph.adj[graph.stopIndex.get('p1')].filter((e) => e.kind === 'walk')).toEqual([]);
   });
 });
 
@@ -183,7 +208,7 @@ describe('fares & durations', () => {
 
 describe('time-aware planning', async () => {
   const { trafficAt, labelOptions } = await import('./index.js');
-  const mon = (hh, mm = 0) => new Date(2026, 10, 30, hh, mm); // Monday
+  const mon = (hh, mm = 0) => new Date(Date.UTC(2026, 10, 30, hh - 8, mm)); // Monday, Manila time
 
   it('applies rush-hour traffic to road legs only', () => {
     expect(trafficAt(mon(8)).factor).toBe(1.5);
@@ -207,6 +232,18 @@ describe('time-aware planning', async () => {
     expect(leg.waitMin).toBe(60);
     expect(leg.departure).toMatch(/Next departure 15:00/);
     expect(leg.min).toBeCloseTo(30, 0); // OSM duration, no traffic factor
+  });
+
+  it('does not recommend a scheduled service whose next mapped departure is more than a day away', () => {
+    const ferry = route('f', ['a1', 'a3'], { mode: 'ferry', schedule: { openingHours: 'Mo 06:00', interval: null, duration: '01:00' } });
+    const graph = buildGraph([ferry], stops);
+    const options = planTrip(graph, { coord: P(0, 0) }, { coord: P(0.02, 0) }, { departAt: mon(7) });
+    expect(options.filter((o) => o.signature !== 'walk')).toEqual([]);
+  });
+
+  it('keeps traffic estimates in Manila time even when the host is UTC', () => {
+    const manilaMorning = new Date('2026-11-30T00:00:00.000Z');
+    expect(trafficAt(manilaMorning)).toEqual({ factor: 1.5, label: 'morning rush hour' });
   });
 
   it('labels options by what they are best at', () => {
@@ -237,8 +274,8 @@ describe('cross-island trips', () => {
     st('a4', P(0.02, 0.002), ['a']), st('a5', P(0.02, 0), ['a']),
     st('pa', P(0.02, -0.03), ['f'], 'Home Pier'), st('pb', P(0.02, -0.4), ['f'], null),
   ];
-  const land = route('a', ['a1', 'a2', 'a3', 'a4', 'a5'], { direction: 'both', ptVersion: 1 });
-  const ferry = route('f', ['pa', 'pb'], { mode: 'ferry', direction: 'both', ptVersion: 1, from: 'Home', to: 'Faraway' });
+  const land = route('a', ['a1', 'a2', 'a3', 'a4', 'a5'], { direction: 'both', ptVersion: 2 });
+  const ferry = route('f', ['pa', 'pb'], { mode: 'ferry', direction: 'both', ptVersion: 2, from: 'Home', to: 'Faraway' });
   const g = buildGraph([land, ferry], isl);
 
   it('links a pier to land stops on its own island only', () => {

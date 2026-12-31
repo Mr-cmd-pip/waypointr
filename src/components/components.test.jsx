@@ -67,9 +67,9 @@ describe('TripPlanner', () => {
   const leg = { type: 'ride', routeId: 'r13', reversed: false, assumed: false, from: { name: 'Colon', stopId: 's1' }, to: { name: 'Talamban', stopId: 's2' },
     stopIds: ['s1', 'x', 's2'], distM: 6000, waitMin: 5, min: 30, departure: null, traffic: 'evening rush hour', fare: 18 };
   const option = { legs: [leg], totalMin: 35, walkM: 0, transfers: 0, fare: { amount: 18, complete: true }, signature: 'r13', labels: ['fastest'],
-    departAt: new Date(2026, 10, 30, 17, 0), arriveAt: new Date(2026, 10, 30, 17, 35) };
+    departAt: new Date('2026-11-30T09:00:00.000Z'), arriveAt: new Date('2026-11-30T09:35:00.000Z') };
   const props = {
-    data, from: { coord: [0, 0], name: 'A' }, to: { coord: [1, 1], name: 'B' }, modes: [], departAt: null,
+    data, from: { coord: [0, 0], name: 'A' }, to: { coord: [1, 1], name: 'B' }, modes: [], departAt: null, walkingPreference: 'balanced', onWalkingPreference: vi.fn(), selectedStep: null, onStepSelect: vi.fn(),
     onFrom() {}, onTo() {}, onSwap() {}, onModes() {}, onDepart: vi.fn(), picking: null, onPick() {}, onLocate() {},
     result: { status: 'done', options: [option] }, selected: 0, onSelect() {},
     favs: { places: [], togglePlace() {}, isPlaceFav: () => false }, locateError: null,
@@ -77,7 +77,7 @@ describe('TripPlanner', () => {
 
   it('shows label, clock times, estimated fare and traffic note', () => {
     render(<TripPlanner {...props} />);
-    expect(screen.getByText('Fastest')).toBeTruthy();
+    expect(screen.getByText('Fastest est.')).toBeTruthy();
     expect(screen.getByText(/17:00 → 17:35/)).toBeTruthy();
     expect(screen.getAllByText(/₱18 est\./).length).toBeGreaterThan(0);
     expect(screen.getByText(/evening rush hour/)).toBeTruthy();
@@ -99,9 +99,28 @@ describe('TripPlanner', () => {
     expect(props.onDepart).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/));
   });
 
+  it('exposes the walking preference as a keyboard-operable choice', () => {
+    render(<TripPlanner {...props} />);
+    expect(screen.getByRole('button', { name: 'Balanced' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Extended' }));
+    expect(props.onWalkingPreference).toHaveBeenCalledWith('extended');
+  });
+
+  it('lets commuters focus an itinerary step on the map', () => {
+    render(<TripPlanner {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show step 1 on map' }));
+    expect(props.onStepSelect).toHaveBeenCalledWith(0);
+  });
+
   it('explains when no option is found', () => {
-    render(<TripPlanner {...props} result={{ status: 'done', options: [] }} />);
+    const onModes = vi.fn();
+    render(<TripPlanner {...props} modes={['ferry']} onModes={onModes} result={{ status: 'done', options: [] }} />);
     expect(screen.getByText(/No mapped option found/)).toBeTruthy();
+    expect(screen.getByText(/doesn’t confirm that no service exists/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Allow a longer walk' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear mode filters' }));
+    expect(props.onWalkingPreference).toHaveBeenCalledWith('extended');
+    expect(onModes).toHaveBeenCalledWith([]);
   });
 });
 

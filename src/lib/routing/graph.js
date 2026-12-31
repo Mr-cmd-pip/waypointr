@@ -34,7 +34,7 @@
  * @property {(string|null)[]} island  per stop, from regions.js
  * @property {typeof import('./config.js').DEFAULTS} opts
  */
-import { haversine, GridIndex } from '../geo.js';
+import { haversine, projectOnLine, GridIndex } from '../geo.js';
 import { DEFAULTS, SPEED_KMH, LOCAL, DERIVED_BOARDING_MODES, DERIVED_ENDPOINT_MODES } from './config.js';
 import { islandOf } from '../regions.js';
 
@@ -79,7 +79,7 @@ export function buildGraph(routes, stops, options = {}) {
     // Derived samples on a combined relation do not establish a passenger
     // direction, irrespective of whether the source protocol version survived
     // the import. Keep mapped ferry endpoint handling below unchanged.
-    if (r.direction === 'both' && r.stopsSource === 'derived' && r.mode !== 'ferry') continue;
+    if (r.direction === 'both' && r.mode !== 'ferry' && (r.stopsSource === 'derived' || r.ptVersion === 1)) continue;
     // Geometry-sampled points are not passenger stops on buses. Ferry geometry
     // may use derived terminal landings, but never intermediate samples. Without
     // this gate a long-distance bus passing a location can appear locally
@@ -91,19 +91,23 @@ export function buildGraph(routes, stops, options = {}) {
       .map((s) => stopIndex.get(s.stopId))
       .filter((i) => i !== undefined);
     if (idx.length < 2) continue;
-    const cum = cumulativeDistances(r, idx, stops, opts.rideDetour);
-    patterns.push({ id: patterns.length, routeId: r.id, reversed: false, assumed: false, stopIdx: idx, dist: cum });
-    const addReverse = r.direction === 'both' || !r.reverseMapped;
-    if (addReverse) {
-      const total = cum[cum.length - 1];
-      patterns.push({
-        id: patterns.length,
-        routeId: r.id,
-        reversed: true,
-        assumed: r.direction !== 'both',
-        stopIdx: idx.slice().reverse(),
-        dist: cum.map((d) => total - d).reverse(),
-      });
+    const runs = geometrySupportedRuns(r, idx, stops, opts.rideDetour);
+    for (const run of runs) {
+      patterns.push({ id: patterns.length, routeId: r.id, reversed: false, assumed: false, stopIdx: run.stopIdx, dist: run.dist });
+      // A mapped bidirectional relation can be used in either direction. A
+      // one-way relation with no mapped partner is never reversed into a
+      // passenger recommendation.
+      if (r.direction === 'both') {
+        const total = run.dist.at(-1);
+        patterns.push({
+          id: patterns.length,
+          routeId: r.id,
+          reversed: true,
+          assumed: false,
+          stopIdx: run.stopIdx.slice().reverse(),
+          dist: run.dist.map((d) => total - d).reverse(),
+        });
+      }
     }
   }
 
@@ -125,7 +129,7 @@ export function buildGraph(routes, stops, options = {}) {
       adj.push([]);
       const node = base + pos;
       // board cost here is only the fixed penalty; wait and transfer penalty are added at query time
-      const fixed = p.assumed ? opts.assumedReversePenalty : 0;
+      const fixed = 0;
       if (pos < p.stopIdx.length - 1) adj[stop].push({ to: node, cost: fixed, kind: 'board', dist: 0, pattern: p.id });
       if (pos > 0) adj[node].push({ to: stop, cost: 0, kind: 'alight', dist: 0, pattern: p.id });
       if (pos > 0) {
@@ -136,16 +140,19 @@ export function buildGraph(routes, stops, options = {}) {
     });
   }
 
-  // walking links between nearby stops (transfers)
+  const island = stops.map((s) => islandOf(s.coord));
+  // Walking transfers are conservative straight-line estimates. Only join
+  // stops on the same mapped island; no implicit island crossing is a walk.
   for (let i = 0; i < S; i++) {
-    for (const { value: j, distance } of grid.within(stops[i].coord, opts.transferRadius)) {
+    if (!island[i]) continue;
+    for (const { value: j, distance } of grid.within(stops[i].coord, opts.maxTransferRadius)) {
       if (j === i) continue;
+      if (island[j] !== island[i]) continue;
       const d = distance * opts.walkDetour;
       adj[i].push({ to: j, cost: d / opts.walkSpeed, kind: 'walk', dist: d, pattern: -1 }); // minutes, unweighted
     }
   }
 
-  const island = stops.map((s) => islandOf(s.coord));
   const port = linkPorts(stops, routeById, adj, opts, island);
   return { stops, stopIndex, routes: routeById, patterns, adj, rideNodes, grid, opts, port, island };
 }
@@ -184,7 +191,7 @@ function linkPorts(stops, routeById, adj, opts, island) {
       .slice(0, LOCAL.links);
     if (!near.length || near[0].d <= opts.transferRadius) continue;
     for (const { j, d } of near) {
-      if (d > LOCAL.maxM) break;
+      if (d > LOCAL.portLinkMaxM) break;
       if (d <= LOCAL.walkMaxM) {
         const w = d * opts.walkDetour;
         adj[i].push({ to: j, cost: w / opts.walkSpeed, kind: 'walk', dist: w, pattern: -1 });
@@ -213,10 +220,57 @@ export function localMin(roadM) {
  * @param {Stop[]} stops
  * @param {number} detour
  */
-function cumulativeDistances(r, idx, stops, detour) {
-  if (r.stopDistM && r.stopDistM.length === idx.length) return r.stopDistM.slice();
-  const out = [0];
-  for (let i = 1; i < idx.length; i++)
-    out.push(out[i - 1] + haversine(stops[idx[i - 1]].coord, stops[idx[i]].coord) * detour);
-  return out;
+function geometrySupportedRuns(r, idx, stops, detour) {
+  const lines = r.geometry || [];
+  // A ferry relation with two known port endpoints is a valid service edge
+  // even if the sailing path is unmapped. It remains visibly approximate.
+  if (!lines.length) {
+    if (r.mode !== 'ferry' && r.stopsSource !== 'osm') return [];
+    const out = [0];
+    for (let i = 1; i < idx.length; i++) out.push(out.at(-1) + haversine(stops[idx[i - 1]].coord, stops[idx[i]].coord) * detour);
+    return [{ stopIdx: idx, dist: out }];
+  }
+
+  const tolerance = r.mode === 'provincial_bus' ? 300 : r.mode === 'ferry' ? 3000 : 150;
+  const projected = idx.map((stopIndex) => lines.map((line) => projectOnLine(stops[stopIndex].coord, line)));
+  const matches = projected.map((projections) => projections.map((p, component) => ({ ...p, component })).filter((p) => p.distance <= tolerance));
+  const runs = [];
+  let runStops = [];
+  let runDistances = [];
+  let previous = null;
+  const flush = () => {
+    if (runStops.length >= 2) runs.push({ stopIdx: runStops, dist: runDistances });
+    runStops = [];
+    runDistances = [];
+  };
+  for (let i = 0; i < idx.length; i++) {
+    const current = matches[i];
+    if (!current.length) {
+      flush();
+      previous = null;
+      continue;
+    }
+    if (!previous) {
+      runStops = [idx[i]];
+      runDistances = [0];
+      previous = current;
+      continue;
+    }
+    const shared = previous.flatMap((a) => current.filter((b) => a.component === b.component).map((b) => ({ a, b })));
+    if (!shared.length) {
+      flush();
+      runStops = [idx[i]];
+      runDistances = [0];
+      previous = current;
+      continue;
+    }
+    const { a, b } = shared.sort((x, y) => (x.a.distance + x.b.distance) - (y.a.distance + y.b.distance))[0];
+    let hop = Math.abs(b.along - a.along);
+    if (hop < 1) hop = haversine(stops[idx[i - 1]].coord, stops[idx[i]].coord) * detour;
+    runStops.push(idx[i]);
+    runDistances.push(runDistances.at(-1) + hop);
+    previous = current;
+  }
+  flush();
+  return runs;
 }

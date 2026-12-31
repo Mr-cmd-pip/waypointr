@@ -26,6 +26,8 @@
     "data:review-registry": "node scripts/build-route-review-registry.mjs",
     "data:map-audit": "node scripts/audit-map-integrity.mjs",
     "data:scenarios": "node scripts/audit-scenarios.mjs",
+    "data:journeys": "node scripts/audit-journeys.mjs",
+    "routing:benchmark": "node scripts/benchmark-routing.mjs",
     "routing:diagnose": "node scripts/diagnose-routing.mjs"
   },
   "dependencies": {

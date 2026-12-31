@@ -114,7 +114,7 @@ describe.skipIf(!has)('real dataset', () => {
     });
 
     it('plans a trip with a transfer (Panglao → Talibon)', () => {
-      const opts = planTrip(g, { coord: [123.7453, 9.5792] }, { coord: [124.3268, 10.1508] });
+      const opts = planTrip(g, { coord: [123.7453, 9.5792] }, { coord: [124.3268, 10.1508] }, { walkingPreference: 'extended' });
       expect(opts.length).toBeGreaterThan(0);
       expect(opts[0].transfers).toBeGreaterThanOrEqual(1);
     });

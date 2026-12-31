@@ -41,21 +41,28 @@ export const DEFAULTS = {
   /** In-vehicle distance ≈ straight-line × this when the line can't be measured. */
   rideDetour: 1.3,
   /** Max walk between two stops for a transfer, metres. */
-  transferRadius: 400,
-  /** Walk radius from the origin / to the destination, metres (grows if nothing is found). */
-  accessRadii: [800, 1600, 3000, 6000],
+  transferRadius: 800,
+  /** Walking links are built to this ceiling; each trip preference applies a smaller limit. */
+  maxTransferRadius: 800,
   /** Extra minutes charged per transfer (in addition to wait time). */
   transferPenalty: 6,
   /** Walking minutes are weighted by this when ranking (people prefer riding). */
   walkWeight: 1.5,
-  /** Extra minutes for riding a direction that OSM does not map (assumed return trip). */
-  assumedReversePenalty: 8,
+  /** Maximum wait accepted for a dated schedule; longer waits are not a useful current itinerary. */
+  maxScheduledWaitMin: 24 * 60,
   /** Penalty added to already-used routes when searching for alternatives. */
   alternativePenalty: 20,
   /** Number of options to return. */
   maxOptions: 3,
   /** If origin and destination are this close, offer a walk-only option. */
   walkOnlyMax: 2000,
+};
+
+/** User-facing walking preferences: estimates, not pedestrian routing. */
+export const WALKING_PREFERENCES = {
+  minimum: { label: 'Minimum walking', walkWeight: 3, accessRadius: 800, transferRadius: 300 },
+  balanced: { label: 'Balanced', walkWeight: DEFAULTS.walkWeight, accessRadius: 1600, transferRadius: 400 },
+  extended: { label: 'Extended walking', walkWeight: 1, accessRadius: 3000, transferRadius: 800 },
 };
 
 /**
@@ -89,12 +96,12 @@ export const LOCAL = {
   waitMin: 10,
   /** Road distance ≈ straight-line × this. */
   detour: 1.3,
-  /** Furthest straight-line reach of one local leg, metres. */
-  maxM: 40000,
+  /** Furthest inferred port ↔ nearby network connection, metres. */
+  portLinkMaxM: 5000,
+  /** Furthest inferred local ride from an endpoint to a ferry port, metres. */
+  portAccessMaxM: 5000,
   /** Gaps up to this many metres are walked rather than ridden. */
   walkMaxM: 1500,
   /** A port links to at most this many of its nearest land stops. */
   links: 4,
-  /** Nearest stops tried when the start or destination is beyond walking reach. */
-  accessCount: 8,
 };

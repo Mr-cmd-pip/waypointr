@@ -15,6 +15,7 @@
  */
 
 const DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+import { formatManilaClock, manilaClockParts } from '../timezone.js';
 
 /** "HH:MM" or "HH:MM:SS" → minutes. @param {string} s */
 export function parseClock(s) {
@@ -68,9 +69,17 @@ export function parseOpeningHours(oh) {
   return rules;
 }
 
-/** Monday-based weekday. @param {Date} d */
-const weekday = (d) => (d.getDay() + 6) % 7;
-const minutesOf = (d) => d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
+/** Monday-based weekday and minute of day in Asia/Manila. @param {Date} d */
+const clockParts = (d) => {
+  const p = manilaClockParts(d);
+  return { weekday: p.weekday, minute: p.minute };
+};
+
+/** @param {Schedule|null|undefined} schedule */
+export function hasUsableSchedule(schedule) {
+  if (!schedule) return false;
+  return !!parseOpeningHours(schedule.openingHours) || !!(schedule.interval && parseClock(schedule.interval));
+}
 
 /**
  * When can you board? Returns null if the schedule says nothing usable.
@@ -87,8 +96,7 @@ export function nextDeparture(schedule, at, defaultWait) {
     if (interval) return { waitMin: interval / 2, at: null, basis: 'interval-only', text: `Runs about every ${fmtDur(interval)}; departure times aren’t mapped` };
     return null;
   }
-  const now = minutesOf(at);
-  const today = weekday(at);
+  const { minute: now, weekday: today } = clockParts(at);
   let best = null;
   for (let dayOffset = -1; dayOffset <= 7; dayOffset++) {
     const wd = (today + dayOffset + 7) % 7;
@@ -110,10 +118,10 @@ export function nextDeparture(schedule, at, defaultWait) {
   if (!best) return null;
   const waitMin = best.t - now;
   const when = new Date(at.getTime() + waitMin * 60000);
-  const hhmm = when.toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit', hour12: false });
-  const day = best.t >= 1440 ? ` ${when.toLocaleDateString('en-PH', { weekday: 'short' })}` : '';
-  const text = best.basis === 'hours' && waitMin <= defaultWait
-    ? 'Running now (frequency not mapped)'
+  const hhmm = formatManilaClock(when);
+  const day = best.t >= 1440 ? ` ${new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', weekday: 'short' }).format(when)}` : '';
+  const text = best.basis === 'hours'
+    ? (waitMin <= defaultWait ? 'Service hours include now (frequency not mapped)' : `Service window starts ${hhmm}${day} (frequency not mapped)`)
     : `Next departure ${hhmm}${day}`;
   return { waitMin, at: when, basis: best.basis, text };
 }

@@ -45,6 +45,7 @@
  * @property {number} min            In-vehicle minutes (traffic-adjusted).
  * @property {string|null} traffic   e.g. "evening rush hour" when it applied.
  * @property {number|null} fare      Estimated fare, or null when unverified.
+ * @property {'mapped'|'gapped'|'missing'} geometryStatus
  *
  * @typedef {Object} TripOption
  * @property {Leg[]} legs
@@ -57,15 +58,16 @@
  * @property {Date|null} departAt
  * @property {Date|null} arriveAt
  *
- * @typedef {{transferPenalty:number, walkWeight:number, departAt:Date|null}} Profile
+ * @typedef {{transferPenalty:number, walkWeight:number, walkPreference:string, departAt:Date|null}} Profile
  */
 import { haversine } from '../geo.js';
 import { MinHeap } from './heap.js';
-import { WAIT_MIN, TRAFFIC, PROFILES, LOCAL } from './config.js';
+import { WAIT_MIN, TRAFFIC, PROFILES, LOCAL, WALKING_PREFERENCES } from './config.js';
 import { localMin } from './graph.js';
 import { islandOf } from '../regions.js';
 import { legFare } from './fares.js';
-import { nextDeparture, parseClock } from './schedule.js';
+import { hasUsableSchedule, nextDeparture, parseClock } from './schedule.js';
+import { manilaClockParts } from '../timezone.js';
 
 /**
  * Stops within reach of a point, widening the radius until some are found.
@@ -78,23 +80,28 @@ import { nextDeparture, parseClock } from './schedule.js';
  * @param {LngLat} coord
  * @returns {{stop:number, dist:number, local:boolean}[]}
  */
-export function accessStops(g, coord) {
-  const { accessRadii, walkDetour } = g.opts;
+export function accessStops(g, coord, preference = 'balanced') {
+  const { walkDetour } = g.opts;
+  const walk = WALKING_PREFERENCES[preference] || WALKING_PREFERENCES.balanced;
   const served = (/** @type {{value:number}} */ h) => g.stops[h.value].routeIds.length > 0;
-  /** @type {{value:number, distance:number}[]} */
-  let hits = [];
-  for (const r of accessRadii) {
-    hits = g.grid.within(coord, r).filter(served);
-    // keep widening until a land stop is in reach: ports alone are only useful by ferry
-    if (hits.some((h) => !g.port[h.value]) || (hits.length && r === accessRadii.at(-1)))
-      return hits.slice(0, 60).map((h) => {
-        const local = g.port[h.value] > 0 && h.distance > LOCAL.walkMaxM;
-        return { stop: h.value, dist: h.distance * (local ? LOCAL.detour : walkDetour), local };
-      });
-  }
   const isl = islandOf(coord);
-  hits = g.grid.within(coord, LOCAL.maxM).filter((h) => served(h) && g.island[h.value] === isl);
-  return hits.slice(0, LOCAL.accessCount).map((h) => ({ stop: h.value, dist: h.distance * LOCAL.detour, local: true }));
+  if (!isl) {
+    // A named, explicitly mapped stop outside the broad map coverage can still
+    // be used as an exact route endpoint. Do not create a walk or local ride
+    // from an unverified surrounding area there.
+    return g.grid.within(coord, 30)
+      .filter((h) => served(h) && !g.stops[h.value].derived)
+      .map((h) => ({ stop: h.value, dist: h.distance * walkDetour, local: false }));
+  }
+  // A nearby generic stop is not evidence that an unlisted local vehicle will
+  // carry a passenger there. Port connectors are handled separately.
+  const hits = g.grid.within(coord, Math.max(walk.accessRadius, LOCAL.portAccessMaxM))
+    .filter((h) => served(h) && g.island[h.value] === isl
+      && (h.distance <= walk.accessRadius || (g.port[h.value] > 0 && h.distance <= LOCAL.portAccessMaxM)));
+  return hits.slice(0, 60).map((h) => {
+    const local = g.port[h.value] > 0 && h.distance > LOCAL.walkMaxM;
+    return { stop: h.value, dist: h.distance * (local ? LOCAL.detour : walkDetour), local };
+  });
 }
 
 /** Cost and minutes to cover an access or egress distance. */
@@ -111,8 +118,7 @@ const reach = (/** @type {{dist:number, local:boolean}} */ a, /** @type {number}
  */
 export function trafficAt(at) {
   if (!at) return { factor: 1, label: null };
-  const wd = (at.getDay() + 6) % 7;
-  const m = at.getHours() * 60 + at.getMinutes();
+  const { weekday: wd, minute: m } = manilaClockParts(at);
   for (const t of TRAFFIC) {
     if (!t.days.includes(wd)) continue;
     const a = /** @type {number} */ (parseClock(t.from));
@@ -182,6 +188,7 @@ function dijkstra(g, origins, targets, routePenalty, modes, prof) {
         if (pk === 'walk' || pk === 'local' || (u < S && prev[u] < 0 && localStart[u])) continue;
         // a port's local link is only for leaving a ferry, not a general taxi
         if (e.kind === 'local' && g.port[u] > 0 && !(pk === 'alight' && isFerry(prevEdge[u]))) continue;
+        if (e.kind === 'walk' && e.dist > WALKING_PREFERENCES[prof.walkPreference].transferRadius * g.opts.walkDetour) continue;
         dt = e.cost;
         c = e.kind === 'walk' ? dt * prof.walkWeight : dt;
       } else if (e.kind === 'board') {
@@ -190,7 +197,9 @@ function dijkstra(g, origins, targets, routePenalty, modes, prof) {
         if (modes && !modes.has(r.mode)) continue;
         // …and arriving at a port by a local link is only for catching a ferry
         if (prevEdge[u]?.kind === 'local' && g.port[u] > 0 && r.mode !== 'ferry') continue;
-        const dep = prof.departAt ? nextDeparture(r.schedule, at(prof.departAt, elapsed[u]), WAIT_MIN[r.mode]) : null;
+        const scheduled = hasUsableSchedule(r.schedule);
+        const dep = prof.departAt && scheduled ? nextDeparture(r.schedule, at(prof.departAt, elapsed[u]), WAIT_MIN[r.mode]) : null;
+        if (prof.departAt && scheduled && (!dep || dep.waitMin > g.opts.maxScheduledWaitMin)) continue;
         const wait = dep ? dep.waitMin : WAIT_MIN[r.mode];
         info = { wait, departure: dep && dep.basis !== 'hours' ? dep.text : dep?.text || null };
         dt = wait;
@@ -283,6 +292,7 @@ function toOption(g, from, to, res, origins, targets, prof) {
         type: 'ride', routeId: r.id, reversed: p.reversed, assumed: p.assumed,
         from: st(cur), to: st(cur), stopIds: [g.stops[cur].id], distM: 0,
         waitMin: info.wait, departure: info.departure, min: 0, traffic: null, fare: null,
+        geometryStatus: r.geometry?.length ? (r.geometry.length > 1 ? 'gapped' : 'mapped') : 'missing',
       };
     } else if (e.kind === 'ride' && ride) {
       const rn = g.rideNodes[node - S];
@@ -369,14 +379,16 @@ function summarise(legs, departAt) {
  * @param {Graph} g
  * @param {Endpoint} from
  * @param {Endpoint} to
- * @param {{maxOptions?:number, modes?:string[]|null, departAt?:Date|null}} [o]
+ * @param {{maxOptions?:number, modes?:string[]|null, departAt?:Date|null, walkingPreference?:'minimum'|'balanced'|'extended'}} [o]
  * @returns {TripOption[]} sorted by total time; labelled options are always kept
  */
 export function planTrip(g, from, to, o = {}) {
   const maxOptions = o.maxOptions ?? g.opts.maxOptions;
   const modes = o.modes && o.modes.length ? new Set(o.modes) : null;
   const departAt = o.departAt ?? null;
-  const base = { transferPenalty: g.opts.transferPenalty, walkWeight: g.opts.walkWeight, departAt };
+  const walkingPreference = WALKING_PREFERENCES[o.walkingPreference] ? o.walkingPreference : 'balanced';
+  const walking = WALKING_PREFERENCES[walkingPreference];
+  const base = { transferPenalty: g.opts.transferPenalty, walkWeight: walking.walkWeight, walkPreference: walkingPreference, departAt };
 
   // Identical endpoints should not produce arbitrary transit detours from
   // nearby stops. Preserve a zero-distance walk result for this case only.
@@ -389,11 +401,11 @@ export function planTrip(g, from, to, o = {}) {
   /** @type {TripOption|null} */
   let walkOnly = null;
   const direct = haversine(from.coord, to.coord) * g.opts.walkDetour;
-  if (direct <= g.opts.walkOnlyMax)
+  if (direct <= g.opts.walkOnlyMax && islandOf(from.coord) && islandOf(from.coord) === islandOf(to.coord))
     walkOnly = summarise([{ type: 'walk', from: { coord: from.coord, name: from.name || null }, to: { coord: to.coord, name: to.name || null }, distM: direct, min: direct / g.opts.walkSpeed }], departAt);
 
-  const origins = accessStops(g, from.coord);
-  const targets = new Map(accessStops(g, to.coord).map((t) => [t.stop, t]));
+  const origins = accessStops(g, from.coord, walkingPreference);
+  const targets = new Map(accessStops(g, to.coord, walkingPreference).map((t) => [t.stop, t]));
   if (origins.length && targets.size) {
     const seen = new Set();
     const add = (res, prof) => {
@@ -418,6 +430,16 @@ export function planTrip(g, from, to, o = {}) {
   }
 
   pruneDetours(transit);
+  // Do not recommend a transit detour when an available direct walk is both
+  // faster and shorter on foot. This commonly occurs when the nearest
+  // boardable stop is the destination itself and a route carries the rider
+  // away from it before they walk back.
+  if (walkOnly) {
+    for (let i = transit.length - 1; i >= 0; i--) {
+      const option = transit[i];
+      if (walkOnly.totalMin <= option.totalMin && walkOnly.walkM <= option.walkM) transit.splice(i, 1);
+    }
+  }
   labelOptions(transit);
   // keep labelled options, then fill by time
   const ranked = transit.sort((a, b) => a.totalMin - b.totalMin);

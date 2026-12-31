@@ -31,7 +31,7 @@ export function directionVariants(routes, stopById) {
     // An unsequenced route represented by generated sample points is a combined
     // geographic overview, not evidence for two passenger directions. PTv1 is
     // the common case, but legacy records can lack a protocol version too.
-    if (r.direction === 'both' && r.stopsSource === 'derived' && r.mode !== 'ferry') {
+    if (r.direction === 'both' && r.mode !== 'ferry' && (r.stopsSource === 'derived' || r.ptVersion === 1)) {
       out.push({ ...variant(r, false, 'combined', stopById), label: 'combined', from: r.from, to: r.to });
       continue;
     }

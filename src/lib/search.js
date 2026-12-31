@@ -34,6 +34,10 @@ const LOCATION_ALIASES = new Map([
   ['cebu south bus terminal', ['south bus terminal']],
   ['cebu north bus terminal', ['north bus terminal']],
   ['mactan cebu international airport', ['mactan airport', 'airport']],
+  ['university of san carlos downtown campus', ['usc', 'usc downtown', 'usc main']],
+  ['university of san carlos talamban campus', ['usc', 'usc talamban']],
+  ['university of san jose recoletos', ['usj r', 'usjr', 'usj recoletos']],
+  ['university of san jose recoletos basak campus', ['usj r basak', 'usjr basak']],
 ]);
 
 /** Bounded Damerau-Levenshtein distance for typo-tolerant token matching. */

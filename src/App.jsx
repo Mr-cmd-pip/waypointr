@@ -20,6 +20,7 @@ import { useLiveVehicles } from './hooks/useLiveVehicles.js';
 import { href, encodePoint, decodePoint } from './lib/router.js';
 import { directionVariants, resolveVariant, orderedStops, legPieces, boundsOf } from './lib/routeView.js';
 import { planTrip } from './lib/routing/index.js';
+import { parseManilaInput } from './lib/timezone.js';
 
 /** Metro Cebu (Talisay – Liloan – Mactan), the default view. */
 const METRO_CEBU = /** @type {[number, number, number, number]} */ ([123.84, 10.24, 124.0, 10.40]);
@@ -43,6 +44,7 @@ export default function App() {
   const [focus, setFocus] = useState(/** @type {{coord:[number, number], key:string}|null} */ (null));
   const [locateError, setLocateError] = useState(/** @type {string|null} */ (null));
   const [result, setResult] = useState({ status: 'idle', options: [] });
+  const [selectedStep, setSelectedStep] = useState(null);
   const [mapState, setMapState] = useState(() => hasWebGL2()
     ? { status: 'loading', message: '' }
     : { status: 'unavailable', message: 'This browser or device does not provide WebGL2.' });
@@ -75,16 +77,19 @@ export default function App() {
   const planFrom = useMemo(() => decodePoint(loc.params.get('from')), [loc.params]);
   const planTo = useMemo(() => decodePoint(loc.params.get('to')), [loc.params]);
   const planModes = useMemo(() => (loc.params.get('modes') || '').split(',').filter(Boolean), [loc.params]);
+  const rawWalk = loc.params.get('walk');
+  const planWalking = ['minimum', 'balanced', 'extended'].includes(rawWalk) ? rawWalk : 'balanced';
   const planAt = loc.params.get('at'); // local "YYYY-MM-DDTHH:MM", absent = leave now
   const setPlan = useCallback((patch) => {
-    const cur = { from: planFrom, to: planTo, modes: planModes, at: planAt, ...patch };
+    const cur = { from: planFrom, to: planTo, modes: planModes, at: planAt, walk: planWalking, ...patch };
     navigate(href('plan', null, {
       from: cur.from ? encodePoint(cur.from.coord, cur.from.name) : null,
       to: cur.to ? encodePoint(cur.to.coord, cur.to.name) : null,
       modes: cur.modes.length ? cur.modes.join(',') : null,
       at: cur.at || null,
+      walk: cur.walk === 'balanced' ? null : cur.walk,
     }));
-  }, [planFrom, planTo, planModes, planAt]);
+  }, [planFrom, planTo, planModes, planAt, planWalking]);
 
   const selected = Math.max(0, Number(loc.params.get('opt')) || 0);
   const setSelected = useCallback((i) => {
@@ -94,14 +99,15 @@ export default function App() {
     location.replace(`#/plan${qs ? `?${qs}` : ''}`);
   }, [loc.params]);
 
-  const planKey = view === 'plan' && planFrom && planTo ? `${loc.params.get('from')}|${loc.params.get('to')}|${planModes.join(',')}|${planAt || 'now'}` : '';
+  const planKey = view === 'plan' && planFrom && planTo ? `${loc.params.get('from')}|${loc.params.get('to')}|${planModes.join(',')}|${planAt || 'now'}|${planWalking}` : '';
   useEffect(() => {
     if (!planKey || !data) { setResult({ status: 'idle', options: [] }); return undefined; }
     setResult({ status: 'loading', options: [] });
+    setSelectedStep(null);
     // let the skeleton paint before the (synchronous) search
     const t = setTimeout(() => {
-      const departAt = planAt && !Number.isNaN(new Date(planAt).getTime()) ? new Date(planAt) : new Date();
-      const options = planTrip(data.getGraph(), planFrom, planTo, { modes: planModes, departAt });
+      const departAt = planAt ? parseManilaInput(planAt) || new Date() : new Date();
+      const options = planTrip(data.getGraph(), planFrom, planTo, { modes: planModes, departAt, walkingPreference: planWalking });
       setResult({ status: 'done', options });
       if (!desktop && options.length) setSnap('half');
     }, 30);
@@ -109,6 +115,17 @@ export default function App() {
   }, [planKey, data]);
 
   const option = result.options[selected] || null;
+
+  const onPlanStepSelect = useCallback((stepIndex) => {
+    const leg = result.options[selected]?.legs[stepIndex];
+    setSelectedStep(stepIndex);
+    if (!leg) return;
+    const coord = [
+      (leg.from.coord[0] + leg.to.coord[0]) / 2,
+      (leg.from.coord[1] + leg.to.coord[1]) / 2,
+    ];
+    setFocus({ coord, key: `step:${selected}:${stepIndex}:${Date.now()}` });
+  }, [result.options, selected]);
 
   /* ---------- map inputs ---------- */
   const mapRoutes = useMemo(() => {
@@ -130,19 +147,20 @@ export default function App() {
     if (!option || !data) return { lines: [], points: [] };
     const lines = [];
     const points = [];
-    for (const l of option.legs) {
-      if (l.type === 'walk') lines.push({ kind: 'walk', coords: [l.from.coord, l.to.coord] });
+    for (const [stepIndex, l] of option.legs.entries()) {
+      const selected = stepIndex === selectedStep;
+      if (l.type === 'walk') lines.push({ kind: 'walk', coords: [l.from.coord, l.to.coord], selected });
       else if (l.type === 'local') {
-        lines.push({ kind: 'local', coords: [l.from.coord, l.to.coord] });
-        points.push({ coord: l.from.coord, role: 'board' }, { coord: l.to.coord, role: 'alight' });
+        lines.push({ kind: 'local', coords: [l.from.coord, l.to.coord], selected });
+        points.push({ coord: l.from.coord, role: 'board', selected }, { coord: l.to.coord, role: 'alight', selected });
       } else {
         const r = data.routeById.get(l.routeId);
-        if (!l.assumed) for (const p of legPieces(r, l, data.stopById)) lines.push({ kind: p.kind, mode: r.mode, coords: p.coords, label: p.kind === 'ride' ? r.code || '' : '' });
-        points.push({ coord: l.from.coord, role: 'board' }, { coord: l.to.coord, role: 'alight' });
+        if (!l.assumed) for (const p of legPieces(r, l, data.stopById)) lines.push({ kind: p.kind, mode: r.mode, coords: p.coords, label: p.kind === 'ride' ? r.code || '' : '', selected });
+        points.push({ coord: l.from.coord, role: 'board', selected }, { coord: l.to.coord, role: 'alight', selected });
       }
     }
     return { lines, points };
-  }, [option, data]);
+  }, [option, data, selectedStep]);
 
   const fit = useMemo(() => {
     if (highlight) return { bounds: highlight.route.bbox, key: `r:${variant.key}` };
@@ -250,9 +268,11 @@ export default function App() {
         onFrom={(v) => setPlan({ from: v })} onTo={(v) => setPlan({ to: v })}
         onSwap={() => setPlan({ from: planTo, to: planFrom })} onModes={(m) => setPlan({ modes: m })}
         departAt={planAt} onDepart={(v) => setPlan({ at: v })}
+        walkingPreference={planWalking} onWalkingPreference={(v) => setPlan({ walk: v })}
+        selectedStep={selectedStep} onStepSelect={onPlanStepSelect}
         picking={picking} onPick={setPicking} onLocate={onLocate}
         canPickOnMap={mapState.status !== 'unavailable' && mapState.status !== 'disabled'}
-        result={result} selected={selected} onSelect={setSelected} favs={favs} locateError={locateError} />
+        result={result} selected={selected} onSelect={(i) => { setSelected(i); setSelectedStep(null); setFocus(null); }} favs={favs} locateError={locateError} />
     );
   } else if (view === 'places') content = <PlacesList data={data} />;
   else if (view === 'saved') content = <SavedView data={data} favs={favs} />;

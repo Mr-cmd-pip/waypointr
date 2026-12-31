@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { parseOpeningHours, nextDeparture, parseClock } from './schedule.js';
+import { parseOpeningHours, nextDeparture, parseClock, hasUsableSchedule } from './schedule.js';
+import { formatManilaInput, parseManilaInput, formatManilaClock } from '../timezone.js';
 
 // 2026-11-30 is a Monday
-const at = (day, hh, mm = 0) => new Date(2026, 10, 30 + day, hh, mm);
+const at = (day, hh, mm = 0) => new Date(Date.UTC(2026, 10, 30 + day, hh - 8, mm));
 
 describe('parseOpeningHours', () => {
   it('parses fixed departures on selected days', () => {
@@ -41,7 +42,7 @@ describe('nextDeparture', () => {
     const s = { openingHours: 'Mo-Su 06:00-23:00', interval: null, duration: null };
     const d = nextDeparture(s, at(0, 12, 0), 10);
     expect(d.waitMin).toBe(10);
-    expect(d.text).toMatch(/Running now/);
+    expect(d.text).toMatch(/frequency not mapped/);
     expect(nextDeparture(s, at(0, 5, 0), 10).waitMin).toBe(60);
   });
   it('interval-only gives an expected wait and says times are unmapped', () => {
@@ -50,4 +51,16 @@ describe('nextDeparture', () => {
     expect(d.text).toMatch(/aren’t mapped/);
   });
   it('null when nothing usable', () => expect(nextDeparture(null, at(0, 9), 5)).toBeNull());
+  it('distinguishes usable schedule evidence from missing schedule data', () => {
+    expect(hasUsableSchedule({ openingHours: 'Mo-Fr 06:00-22:00', interval: null })).toBe(true);
+    expect(hasUsableSchedule({ openingHours: 'not parsed', interval: null })).toBe(false);
+    expect(hasUsableSchedule({ openingHours: null, interval: '00:30' })).toBe(true);
+  });
+  it('parses and formats planner date-times as Manila wall time, regardless of host timezone', () => {
+    const d = parseManilaInput('2026-11-30T08:00');
+    expect(d?.toISOString()).toBe('2026-11-30T00:00:00.000Z');
+    expect(formatManilaInput(d)).toBe('2026-11-30T08:00');
+    expect(formatManilaClock(d)).toBe('08:00');
+    expect(parseManilaInput('2026-02-30T08:00')).toBeNull();
+  });
 });

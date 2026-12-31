@@ -70,4 +70,17 @@ describe('search', () => {
     expect(colon.some((hit) => hit.name === 'Colon')).toBe(true);
     expect(colon.some((hit) => hit.name === 'Colon Obelisk')).toBe(true);
   }, 30_000);
+
+  it('keeps USC and USJ-R campus aliases distinguishable', () => {
+    const read = (name) => JSON.parse(readFileSync(new URL(`../../public/data/${name}.json`, import.meta.url), 'utf8'));
+    const index = [
+      ...read('places').map((x) => ({ ...x, kind: x.kind || 'stop' })),
+      ...read('landmarks').map((x) => ({ ...x, kind: 'landmark' })),
+      ...read('stops').filter((x) => x.name && !x.derived).map((x) => ({ ...x, kind: 'stop' })),
+    ];
+    const usc = searchLocations(index, 'USC').map((x) => x.name);
+    expect(usc).toContain('University of San Carlos Downtown Campus');
+    expect(usc).toContain('University of San Carlos Talamban Campus');
+    expect(searchLocations(index, 'USJ-R').some((x) => /University of San Jose-Recoletos/.test(x.name))).toBe(true);
+  }, 30_000);
 });
