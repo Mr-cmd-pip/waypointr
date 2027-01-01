@@ -19,6 +19,7 @@ import { useColorScheme } from './hooks/useColorScheme.js';
 import { useMediaQuery } from './hooks/useMediaQuery.js';
 import { useFavorites } from './hooks/useFavorites.js';
 import { useLiveVehicles } from './hooks/useLiveVehicles.js';
+import { useServiceWorkerUpdate } from './hooks/useServiceWorkerUpdate.js';
 import { href, encodePoint, decodePoint } from './lib/router.js';
 import { directionVariants, resolveVariant, orderedStops, legPieces, boundsOf } from './lib/routeView.js';
 
@@ -33,6 +34,7 @@ export default function App() {
   const { scheme, toggle } = useColorScheme();
   const desktop = useMediaQuery('(min-width: 900px)');
   const favs = useFavorites();
+  const appUpdate = useServiceWorkerUpdate();
 
   // Route search and filters: local state for responsive typing, mirrored into the URL
   const [query, setQuery] = useState(() => (loc.view === 'routes' ? loc.params.get('q') || '' : ''));
@@ -333,6 +335,7 @@ export default function App() {
   if (desktop) {
     return (
       <div className="flex h-full">
+        <UpdateNotice update={appUpdate} />
         <a href="#panel" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded focus:bg-[var(--bg)] focus:p-2">Skip to panel</a>
         {sidebarOpen && <aside id="route-panel" className="app-sidebar flex h-full w-[448px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg)]">
           <header className="app-header flex items-center justify-between px-5 pt-4 pb-3">
@@ -361,6 +364,7 @@ export default function App() {
 
   return (
     <div className="relative h-full overflow-hidden">
+      <UpdateNotice update={appUpdate} />
       <a href="#panel" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded focus:bg-[var(--bg)] focus:p-2">Skip to panel</a>
       <div className="absolute inset-0">{map}</div>
       {(view === 'route' || view === 'plan') && <button type="button" onClick={clearMapSelection} className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-10 min-h-11 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm font-semibold shadow-lg">Clear route / reset map</button>}
@@ -384,6 +388,19 @@ export default function App() {
           <Footer meta={data?.meta} />
         </main>
       </BottomSheet>
+    </div>
+  );
+}
+
+function UpdateNotice({ update }) {
+  if (!update.visible) return null;
+  return (
+    <div role="status" aria-live="polite" className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 z-[100] flex w-[min(34rem,calc(100vw-1.5rem))] -translate-x-1/2 flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 shadow-lg sm:px-4">
+      <span className="text-sm font-medium">A WayPointr update is ready. Your saved places and current trip stay on this device.</span>
+      <div className="flex shrink-0 gap-2">
+        <button type="button" className="min-h-11 rounded-lg bg-[var(--brand)] px-3 text-sm font-semibold text-white disabled:opacity-70" onClick={update.updateNow} disabled={update.updating}>{update.updating ? 'Updating…' : 'Update now'}</button>
+        <button type="button" className="min-h-11 rounded-lg border border-[var(--border)] px-3 text-sm font-medium" onClick={update.later} disabled={update.updating}>Later</button>
+      </div>
     </div>
   );
 }

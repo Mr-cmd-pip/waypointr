@@ -20,6 +20,11 @@ self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(PRECACHE)));
 });
 
+// A waiting update only activates after the user chooses “Update now”.
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
@@ -48,6 +53,7 @@ const unavailable = (message, status = 503) => new Response(message, {
   headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
 });
 const shellResponse = (path) => caches.open(SHELL).then((cache) => cache.match(new URL(path, self.registration.scope).href, { ignoreSearch: true }));
+const networkOrUnavailable = (request) => fetch(request).catch(() => unavailable('This resource is unavailable offline.'));
 
 /** Serve from cache, update in the background. */
 async function staleWhileRevalidate(req, cacheName, isData = false) {
@@ -89,21 +95,23 @@ self.addEventListener('fetch', (e) => {
       // network-first for the page so deploys show up, cached shell offline
       e.respondWith(fetch(req).catch(async () => (await shellResponse('./index.html'))
         || (await shellResponse('./offline.html'))
-        || unavailable('WayPointr is offline and its application shell is not cached.')));
+        || unavailable('WayPointr is offline and its application shell is not cached.'))
+        .catch(() => unavailable('WayPointr is offline and application storage is unavailable.')));
       return;
     }
-    e.respondWith(staleWhileRevalidate(req, url.pathname.includes('/data/') ? DATA : SHELL, url.pathname.includes('/data/')));
+    e.respondWith(staleWhileRevalidate(req, url.pathname.includes('/data/') ? DATA : SHELL, url.pathname.includes('/data/'))
+      .catch(() => networkOrUnavailable(req)));
     return;
   }
 
   if (url.hostname.endsWith('openfreemap.org')) {
     if (!/\.(pbf|mvt)$/.test(url.pathname) || url.pathname.includes('/fonts/')) {
-      e.respondWith(staleWhileRevalidate(req, BASEMAP));
+      e.respondWith(staleWhileRevalidate(req, BASEMAP).catch(() => networkOrUnavailable(req)));
       return;
     }
     e.respondWith(staleWhileRevalidate(req, TILES).then(async (res) => {
       await trim(TILES, MAX_TILES).catch(() => {});
       return res;
-    }));
+    }).catch(() => networkOrUnavailable(req)));
   }
 });
