@@ -617,8 +617,23 @@ test('mobile, tablet and wide desktop layouts do not overflow horizontally', asy
   // browser zoom and checks that content remains reachable without clipping.
   await page.setViewportSize({ width: 320, height: 568 });
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-  const zoomWidths = await page.evaluate(() => ({ body: document.documentElement.scrollWidth, viewport: window.innerWidth }));
-  expect(zoomWidths.body).toBeLessThanOrEqual(zoomWidths.viewport);
+  const zoomWidths = await page.evaluate(() => {
+    const viewport = window.innerWidth;
+    const overflow = [...document.body.querySelectorAll('*')].map((element) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        tag: element.tagName.toLowerCase(),
+        id: element.id || null,
+        className: typeof element.className === 'string' ? element.className.slice(0, 160) : null,
+        left: Math.round(rect.left),
+        right: Math.round(rect.right),
+        width: Math.round(rect.width),
+        text: element.children.length === 0 ? element.textContent?.trim().slice(0, 80) : null,
+      };
+    }).filter((element) => element.right > viewport + 1 || element.left < -1).sort((a, b) => b.right - a.right).slice(0, 20);
+    return { body: document.documentElement.scrollWidth, viewport, overflow };
+  });
+  expect(zoomWidths.body, `200% text scaling overflow candidates: ${JSON.stringify(zoomWidths.overflow)}`).toBeLessThanOrEqual(zoomWidths.viewport);
 });
 
 for (const [view, navigation] of [['routes', null], ['plan', 'Plan'], ['places', 'Terminals'], ['saved', 'Saved']]) {
