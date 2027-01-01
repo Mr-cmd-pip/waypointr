@@ -367,6 +367,24 @@ test('production SEO metadata, robots and sitemap are valid for the GitHub Pages
   expect(await sitemap.text()).toContain('https://mr-cmd-pip.github.io/waypointr/');
 });
 
+test('public beta and data information link to accessible route-specific feedback forms', async ({ page }) => {
+  await page.addInitScript(noWebGL);
+  await page.goto(appUrl('/#/route/g-3169782'));
+  await expect(page.getByRole('heading', { name: 'Ayala / Escario- Labangon' })).toBeVisible();
+  const badge = page.getByText('BETA', { exact: true });
+  await expect(badge).toBeVisible();
+  await expect(badge).toHaveAttribute('aria-label', /Public beta.*0\.9\.0-beta\.1/);
+  await expect(page.getByRole('link', { name: 'Report a correction' })).toHaveAttribute('href', /issues\/new\?template=correction\.yml.*record=.*osm-r3169782/);
+
+  await page.getByText('About the WayPointr beta and data', { exact: true }).click();
+  await expect(page.getByText(/fares and travel times may be estimates/i)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Report incorrect data' })).toHaveAttribute('href', /template=correction\.yml/);
+  await expect(page.getByRole('link', { name: 'Request a missing route' })).toHaveAttribute('href', /template=missing_route\.yml/);
+  await expect(page.getByRole('link', { name: 'Report a bug' })).toHaveAttribute('href', /template=bug_report\.yml/);
+  await expect(page.getByRole('link', { name: 'Suggest an improvement' })).toHaveAttribute('href', /template=feature_suggestion\.yml/);
+  await expect(page.getByText(/Do not include private home addresses/i)).toBeVisible();
+});
+
 test('location permission denial and unsupported destinations get useful feedback', async ({ page, context }) => {
   await context.grantPermissions([], { origin: new URL(APP_BASE_URL).origin });
   await page.addInitScript(noWebGL);

@@ -81,6 +81,7 @@ test('12L stays rendered and geographically stable while zooming 9–19 @live', 
   await page.waitForTimeout(700); // let the focus camera transition finish before zoom measurement
 
   const side = process.env.ROUTE12L_CAPTURE_BASELINE === '1' ? 'before' : 'after';
+  const screenshotRoot = process.env.WAYPOINTR_SCREENSHOT_DIR || `artifacts/screenshots/${side}`;
   for (const target of zooms) {
     const actual = await zoomTo(page, map, target);
     await expect(map).toHaveAttribute('data-selected-route', route.id);
@@ -88,7 +89,7 @@ test('12L stays rendered and geographically stable while zooming 9–19 @live', 
     const rendered = Number(await map.getAttribute('data-rendered-route-features'));
     expect(rendered, `selected 12L should render some route line at zoom ${target}`).toBeGreaterThan(0);
     if (info.project.name === 'chromium' && screenshotZooms.has(target)) {
-      const path = `artifacts/screenshots/${side}/12L/zoom-${target}.png`;
+      const path = `${screenshotRoot}/12L/zoom-${target}.png`;
       await mkdir(dirname(path), { recursive: true });
       await page.screenshot({ path, fullPage: false });
     }

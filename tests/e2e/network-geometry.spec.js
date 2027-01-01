@@ -158,7 +158,7 @@ test('MapLibre backing canvas resizes when the desktop panel collapses and reope
 
 test('related combined PTv1 route overviews remain visible across representative zooms @live', async ({ page }, info) => {
   test.skip(!process.env.WAYPOINTR_LIVE_MAP, 'Requires a live WebGL2 map and public vector tiles.');
-  test.setTimeout(600_000);
+  test.setTimeout(120_000);
   const routes = await (await page.request.get(app('data/routes.json'))).json();
   const networkFailures = [];
   const tileResponses = [];
@@ -239,7 +239,7 @@ test('related combined PTv1 route overviews remain visible across representative
 
 test('live representative transportation modes render at regional and street zooms @live', async ({ page }, info) => {
   test.skip(!process.env.WAYPOINTR_LIVE_MAP, 'Requires public vector tiles.');
-  test.setTimeout(600_000);
+  test.setTimeout(120_000);
   const webgl2 = await page.evaluate(() => { try { return Boolean(document.createElement('canvas').getContext('webgl2')); } catch { return false; } });
   test.skip(!webgl2, 'This browser runtime cannot verify live WebGL2 map rendering.');
   await page.setViewportSize({ width: 1280, height: 720 });

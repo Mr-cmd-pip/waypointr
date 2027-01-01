@@ -1,0 +1,47 @@
+name: Request a missing route
+description: Suggest a public transport route or connection for review.
+title: "Missing route: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Use public terminals, landmarks and streets, not a private home address. A request does not confirm that a service exists; route details need evidence before they are added.
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Transportation mode
+      options:
+        - Traditional jeepney
+        - Modern jeepney
+        - City bus
+        - Provincial bus
+        - Ferry
+        - Other or unsure
+    validations:
+      required: true
+  - type: input
+    id: origin
+    attributes:
+      label: Public origin landmark or terminal
+    validations:
+      required: true
+  - type: input
+    id: destination
+    attributes:
+      label: Public destination landmark or terminal
+    validations:
+      required: true
+  - type: textarea
+    id: route
+    attributes:
+      label: Route code, direction and known public stops
+      description: Include the destination sign or direction if known.
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: Public source or observation details
+      description: Operator page, official notice, posted route board, or when/how you observed it.
+    validations:
+      required: true

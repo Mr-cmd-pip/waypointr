@@ -1,17 +1,16 @@
 name: Report a correction
 description: Something about a route, stop, terminal, fare or schedule is wrong or missing.
-title: "Correction: "
-labels: [data-correction]
+title: "Transportation data correction: "
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping keep WayPointr accurate. Most data comes from OpenStreetMap; if you can, fixing it there helps everyone (and WayPointr picks it up on the next weekly refresh).
+        Thanks for helping improve WayPointr. Most route geometry comes from OpenStreetMap; a source-backed correction helps us review the issue. Do not include private home addresses, phone numbers, credentials, or other sensitive personal information. This issue is public.
   - type: textarea
     id: record
     attributes:
       label: Record
-      description: Pre-filled when you use the "Report a correction" link in the app.
+      description: Route or place ID and source link, when opened from WayPointr.
       placeholder: "Record: osm-r21251275\nSource: https://www.openstreetmap.org/relation/21251275"
     validations:
       required: true
@@ -20,28 +19,29 @@ body:
     attributes:
       label: What is wrong?
       options:
-        - Route path / streets
-        - Stops (missing, wrong place, wrong name)
-        - Direction / return trip
-        - Fare
-        - Schedule / departures
-        - Operator
-        - Terminal or port details
-        - Other
+        - Incorrect route geometry or streets
+        - Missing or incorrectly located boarding point
+        - Incorrect route direction
+        - Incorrect or outdated fare
+        - Missing or outdated schedule
+        - Outdated terminal or port
+        - Missing or incorrectly named landmark
+        - Trip planner recommendation problem
+        - Other transportation data issue
     validations:
       required: true
   - type: textarea
     id: details
     attributes:
       label: What should it be?
-      description: Be as specific as you can (street names, stop names, times, amounts).
+      description: Use public landmarks, route codes and street names. Avoid private addresses.
     validations:
       required: true
   - type: textarea
     id: source
     attributes:
       label: How do you know?
-      description: "e.g. I ride this route daily; photo of the posted fare matrix; operator's page (link). Fares and schedules need a source before they're added."
+      description: "For fares or schedules, include a public operator/LTFRB source where possible. Personal observations are useful context but are not official verification."
     validations:
       required: true
   - type: input

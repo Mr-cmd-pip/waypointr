@@ -1,0 +1,26 @@
+name: Suggest a feature
+description: Suggest a useful commuter feature or improvement.
+title: "Suggestion: "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Do not include credentials, private addresses or sensitive personal information.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What commuter problem should this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like WayPointr to do?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Public route, landmark or example
+      description: Use a public landmark rather than a private home address.
