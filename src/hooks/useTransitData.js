@@ -21,12 +21,13 @@ import { createLocationContext } from '../lib/locationContext.js';
  * @property {RouteGroup[]} groups
  * @property {Map<string, RouteGroup>} groupById
  * @property {LocationHit[]} locationIndex
+ * @property {'loading'|'ready'|'unavailable'} landmarksStatus
  * @property {DatasetMeta} meta
  * @property {() => Promise<import('../lib/routing/graph.js').Graph>} getGraph Built lazily on first use.
  */
 
 const BASE = `${import.meta.env.BASE_URL}data/`;
-const FILES = ['routes', 'stops', 'places', 'landmarks', 'meta'];
+const CORE_FILES = ['routes', 'stops', 'places', 'meta'];
 
 const DIR_ORDER = { outbound: 0, both: 1, inbound: 2 };
 
@@ -48,25 +49,45 @@ export function useTransitData() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all(FILES.map((f) => fetch(`${BASE}${f}.json`).then((r) => {
+    let landmarkRecords = [];
+    let landmarksStatus = 'loading';
+    const fetchJSON = (f) => fetch(`${BASE}${f}.json`).then((r) => {
       if (!r.ok) throw new Error(`Could not load ${f}.json (HTTP ${r.status})`);
       return r.json();
-    })))
-      .then(([routes, stops, places, landmarks, meta]) => !cancelled && setRaw({ routes, stops, places, landmarks, meta }))
+    });
+    // The large optional landmark catalog does not gate route browsing. Fetch
+    // it alongside core data, then parse/enrich only after the initial shell can
+    // paint and accept route-search input.
+    const landmarksPromise = fetch(`${BASE}landmarks.json`).then(async (response) => {
+      if (!response.ok) throw new Error(`Could not load landmarks.json (HTTP ${response.status})`);
+      const text = await response.text();
+      await new Promise((resolve) => {
+        if (typeof requestIdleCallback === 'function') requestIdleCallback(resolve, { timeout: 1200 });
+        else setTimeout(resolve, 0);
+      });
+      return JSON.parse(text);
+    });
+    Promise.all(CORE_FILES.map(fetchJSON))
+      .then(([routes, stops, places, meta]) => !cancelled && setRaw({ routes, stops, places, landmarks: landmarkRecords, landmarksStatus, meta }))
       .catch((e) => !cancelled && setError(e));
+    landmarksPromise.then((landmarks) => {
+      landmarkRecords = landmarks;
+      landmarksStatus = 'ready';
+      if (!cancelled) setRaw((current) => current ? { ...current, landmarks, landmarksStatus } : current);
+    }).catch(() => {
+      landmarksStatus = 'unavailable';
+      if (!cancelled) setRaw((current) => current ? { ...current, landmarksStatus } : current);
+    });
     return () => { cancelled = true; };
   }, []);
 
-  const data = useMemo(() => {
+  const core = useMemo(() => {
     if (!raw) return null;
     /** @type {Route[]} */
     const routes = raw.routes;
     const routeById = new Map(routes.map((r) => [r.id, r]));
     const stopById = new Map(raw.stops.map((s) => [s.id, s]));
     const placeById = new Map(raw.places.map((p) => [p.id, p]));
-    const nearbyContext = createLocationContext(raw.landmarks);
-    const searchDetail = (detail, coord, name) => [inArea(detail, coord), ...nearbyContext(coord, name)].join(' · ');
-
     /** @type {Map<string, RouteGroup>} */
     const groupById = new Map();
     for (const r of routes) {
@@ -88,15 +109,8 @@ export function useTransitData() {
     }
     const groups = [...groupById.values()].sort((a, b) => sortKey(a.primary).localeCompare(sortKey(b.primary), 'en', { numeric: true }));
 
-    /** @type {LocationHit[]} */
-    const locationIndex = [
-      ...raw.places.map((p) => ({ id: p.id, name: p.name, kind: p.kind, coord: p.coord, detail: searchDetail(kindLabel(p.kind), p.coord, p.name) })),
-      ...raw.landmarks.map((l) => ({ id: l.id, name: l.name, kind: 'landmark', coord: l.coord, detail: searchDetail(l.category.replace(/_/g, ' '), l.coord, l.name) })),
-      ...raw.stops.filter((s) => s.name && !s.derived).map((s) => ({ id: s.id, name: s.name, kind: 'stop', coord: s.coord, detail: searchDetail('Stop', s.coord, s.name) })),
-    ];
-
     return {
-      routes, routeById, stopById, places: raw.places, placeById, groups, groupById, locationIndex, meta: raw.meta,
+      routes, routeById, stopById, places: raw.places, placeById, groups, groupById, meta: raw.meta,
       getGraph: () => {
         if (graphRef.current) return Promise.resolve(graphRef.current);
         if (!graphPromiseRef.current) {
@@ -110,7 +124,20 @@ export function useTransitData() {
         return graphPromiseRef.current;
       },
     };
-  }, [raw]);
+  }, [raw?.routes, raw?.stops, raw?.places, raw?.meta]);
+
+  const data = useMemo(() => {
+    if (!core || !raw) return null;
+    const nearbyContext = createLocationContext(raw.landmarks || []);
+    const searchDetail = (detail, coord, name) => [inArea(detail, coord), ...nearbyContext(coord, name)].join(' · ');
+    /** @type {LocationHit[]} */
+    const locationIndex = [
+      ...core.places.map((p) => ({ id: p.id, name: p.name, kind: p.kind, coord: p.coord, detail: searchDetail(kindLabel(p.kind), p.coord, p.name) })),
+      ...(raw.landmarks || []).map((l) => ({ id: l.id, name: l.name, kind: 'landmark', coord: l.coord, detail: searchDetail(l.category.replace(/_/g, ' '), l.coord, l.name) })),
+      ...raw.stops.filter((s) => s.name && !s.derived).map((s) => ({ id: s.id, name: s.name, kind: 'stop', coord: s.coord, detail: searchDetail('Stop', s.coord, s.name) })),
+    ];
+    return { ...core, locationIndex, landmarksStatus: raw.landmarksStatus || 'ready' };
+  }, [core, raw?.landmarks, raw?.landmarksStatus]);
 
   return { data, error };
 }

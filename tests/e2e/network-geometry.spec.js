@@ -79,6 +79,8 @@ test('overlapping terminal markers collapse into an accessible chooser and resto
   // a missing map.
   const map = page.locator('[data-map-ready]');
   await expect(map).toHaveAttribute('data-map-ready', 'true');
+  await expect.poll(async () => Number(await map.getAttribute('data-place-marker-total'))).toBeGreaterThan(0);
+  expect(Number(await map.getAttribute('data-place-marker-mounted-count'))).toBeLessThan(Number(await map.getAttribute('data-place-marker-total')));
   await expect(map).toHaveAttribute('data-selected-route', '');
   for (let i = 0; i < 3; i += 1) {
     await page.locator('.maplibregl-ctrl-zoom-in').click();
@@ -87,14 +89,14 @@ test('overlapping terminal markers collapse into an accessible chooser and resto
   await expect.poll(async () => Number(await map.getAttribute('data-place-marker-cluster-count'))).toBeGreaterThan(0);
   const overlappingVisiblePairs = await page.locator('.wp-marker[aria-hidden="false"]').evaluateAll((nodes) => {
     const boxes = nodes.map((node) => node.getBoundingClientRect());
-    let collisions = 0;
+    const collisions = [];
     for (let i = 0; i < boxes.length; i += 1) for (let j = i + 1; j < boxes.length; j += 1) {
       const a = boxes[i]; const b = boxes[j];
-      if (!(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)) collisions += 1;
+      if (!(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)) collisions.push({ first: nodes[i].getAttribute('aria-label'), second: nodes[j].getAttribute('aria-label'), firstBox: { x: a.x, y: a.y, w: a.width, h: a.height }, secondBox: { x: b.x, y: b.y, w: b.width, h: b.height } });
     }
     return collisions;
   });
-  expect(overlappingVisiblePairs, 'visible terminal marker elements do not overlap').toBe(0);
+  expect(overlappingVisiblePairs, 'visible terminal marker elements do not overlap').toEqual([]);
   await mkdir('test-results', { recursive: true });
   await writeFile(`test-results/map-marker-collisions-${info.project.name}.json`, JSON.stringify({
     viewport: page.viewportSize(),
@@ -102,7 +104,7 @@ test('overlapping terminal markers collapse into an accessible chooser and resto
     visibleMarkers: Number(await map.getAttribute('data-place-marker-visible-count')),
     overlappingGroups: Number(await map.getAttribute('data-place-marker-cluster-count')),
     hiddenCollidingMarkers: Number(await map.getAttribute('data-place-marker-hidden-collision-count')),
-    measuredOverlappingVisiblePairs: overlappingVisiblePairs,
+    measuredOverlappingVisiblePairs: overlappingVisiblePairs.length,
   }, null, 2));
   await capture(page, info, `terminal-markers-zoom-${Number(await map.getAttribute('data-map-zoom')).toFixed(2)}`);
   const cluster = page.locator('.wp-marker[aria-haspopup="dialog"]').first();
@@ -273,7 +275,7 @@ test('live representative transportation modes render at regional and street zoo
     // instrumentation is attached only once MapLibre's style is ready.
     const map = page.locator('[data-map-ready]');
     try {
-      // MapView has an 8 s bounded blank-style fallback, so allow that recovery
+      // MapView has a 2.5 s bounded blank-style fallback, so allow that recovery
       // to finish before reporting a provider or application failure.
       await expect(map).toHaveAttribute('data-map-ready', 'true', { timeout: 12_000 });
     } catch (error) {

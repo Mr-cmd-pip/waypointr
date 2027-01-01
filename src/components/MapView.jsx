@@ -62,12 +62,15 @@ export default function MapView(props) {
   propsRef.current = props;
   const [ready, setReady] = useState(0); // bumps on every style load
   const placeMarkers = useRef(/** @type {maplibregl.Marker[]} */ ([]));
+  const allPlaceMarkers = useRef(/** @type {maplibregl.Marker[]} */ ([]));
   const placeClusters = useRef(new Map());
   const placeByMarker = useRef(/** @type {WeakMap<maplibregl.Marker, import('../data/schema.js').Place>} */ (new WeakMap()));
   const endpointMarkers = useRef(/** @type {Record<string, maplibregl.Marker>} */ ({}));
   const routeSourceCache = useRef({ ready: -1, routes: null, updates: 0 });
+  const retryStyleRef = useRef(/** @type {null|(()=>void)} */ (null));
   const [failed, setFailed] = useState(false);
   const [contextLost, setContextLost] = useState(false);
+  const fallbackStyleLoaded = useRef(false);
 
   /* ---- create map once ---- */
   useEffect(() => {
@@ -156,6 +159,7 @@ export default function MapView(props) {
       try {
       if (!map) return;
       styleLoaded = true;
+      setFailed(fallbackStyleLoaded.current);
       if (fallbackTimer) clearTimeout(fallbackTimer);
       el.current?.setAttribute('data-rendered-route-features', '0');
       addLayers(map);
@@ -191,11 +195,24 @@ export default function MapView(props) {
     const fallback = () => {
       if (styleLoaded) return;
       styleLoaded = true;
+      fallbackStyleLoaded.current = true;
       setFailed(true);
       try { map?.setStyle(/** @type {any} */ (FALLBACK_STYLE)); }
       catch (error) { reportFailure(error); }
     };
-    fallbackTimer = setTimeout(fallback, 8000);
+    retryStyleRef.current = () => {
+      if (!map) return;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      styleLoaded = false;
+      fallbackStyleLoaded.current = false;
+      setFailed(false);
+      fallbackTimer = setTimeout(fallback, 2500);
+      try { map.setStyle(STYLE[propsRef.current.scheme], { diff: false }); }
+      catch (error) { reportFailure(error); }
+    };
+    // Keep basemap outages bounded without making route search wait on the map.
+    // The blank fallback still supports selected-route geometry and controls.
+    fallbackTimer = setTimeout(fallback, 2500);
     map.on('error', (e) => {
       const msg = String(e?.error?.message || '');
       if (isWebGLInitializationError(e?.error || msg)) { reportFailure(e.error); return; }
@@ -284,6 +301,7 @@ export default function MapView(props) {
       if (markerFrame) return;
       markerFrame = requestAnimationFrame(() => {
         markerFrame = 0;
+        placeMarkers.current = syncViewportMarkers(map, allPlaceMarkers.current, placeMarkers.current);
         updateMarkerVisibility(map, placeMarkers.current, placeClusters.current);
       });
     };
@@ -304,6 +322,7 @@ export default function MapView(props) {
       window.removeEventListener('error', onWindowError);
       window.removeEventListener('unhandledrejection', onUnhandledRejection);
       if (mapRef.current === map) mapRef.current = null;
+      retryStyleRef.current = null;
       if (import.meta.env.MODE === 'e2e' && window.__waypointrE2EMap === map) delete window.__waypointrE2EMap;
       map?.remove();
     };
@@ -315,6 +334,7 @@ export default function MapView(props) {
       window.removeEventListener('unhandledrejection', onUnhandledRejection);
       try { map?.remove(); } catch { /* partially initialized map */ }
       mapRef.current = null;
+      retryStyleRef.current = null;
       reportFailure(error);
       return undefined;
     }
@@ -325,7 +345,7 @@ export default function MapView(props) {
   useEffect(() => {
     if (firstScheme.current) { firstScheme.current = false; return; }
     // diff:false forces a full reload so 'style.load' fires and our layers are re-added
-    mapRef.current?.setStyle(STYLE[props.scheme], { diff: false });
+    retryStyleRef.current?.();
   }, [props.scheme]);
 
   /* ---- data → sources ---- */
@@ -449,8 +469,9 @@ export default function MapView(props) {
       list.querySelector('a')?.focus();
       return true;
     };
-    placeMarkers.current.forEach((m) => m.remove());
-    placeMarkers.current = props.places.map((p) => {
+    allPlaceMarkers.current.forEach((m) => m.remove());
+    placeMarkers.current = [];
+    allPlaceMarkers.current = props.places.map((p) => {
       // links (not buttons): they navigate, and support Cmd/Ctrl/middle-click
       const btn = document.createElement('a');
       const ferry = p.kind === 'ferry_terminal' || p.kind === 'port';
@@ -463,7 +484,10 @@ export default function MapView(props) {
       btn.dataset.originalLabel = `${p.name}, ${kindLabel(p.kind)}`;
       btn.title = p.name;
       btn.innerHTML = `<span style="display:grid;place-items:center;width:${p.featured ? 30 : 24}px;height:${p.featured ? 30 : 24}px;border-radius:${ferry ? '50%' : '7px'};background:var(--bg);color:${ferry ? 'var(--m-ferry)' : 'var(--fg)'};border:2px solid currentColor;box-shadow:0 1px 3px rgb(0 0 0/.25)">${ferry ? modeIconMarkup.ferry : modeIconMarkup.bus}</span>`;
-      const marker = new maplibregl.Marker({ element: btn }).setLngLat(p.coord).addTo(map);
+      // Keep marker DOM unattached until it is near the visible map. The
+      // directory can include terminals hundreds of kilometres away; mounting
+      // every one at startup causes avoidable style/layout work.
+      const marker = new maplibregl.Marker({ element: btn }).setLngLat(p.coord);
       placeByMarker.current.set(marker, p);
       btn.addEventListener('click', (event) => {
         event.stopPropagation(); // do not also trigger a route hit test
@@ -485,6 +509,8 @@ export default function MapView(props) {
       btn.addEventListener('blur', () => { btn.style.zIndex = '1'; });
       return marker;
     });
+    el.current?.setAttribute('data-place-marker-total', String(allPlaceMarkers.current.length));
+    placeMarkers.current = syncViewportMarkers(map, allPlaceMarkers.current, placeMarkers.current);
     updateMarkerVisibility(map, placeMarkers.current, placeClusters.current);
   }, [props.places]);
 
@@ -561,9 +587,11 @@ export default function MapView(props) {
         </button>
       )}
       {failed && (
-        <p role="status" className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 rounded-lg bg-[var(--bg)] px-3 py-2 text-sm shadow">
-          Map tiles are unavailable. Route information remains available.
-        </p>
+        <div role="status" aria-live="polite" className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs shadow">
+          <span>Map tiles unavailable</span>
+          <button type="button" className="min-h-9 rounded-md border border-[var(--border)] px-2 font-semibold" onClick={() => retryStyleRef.current?.()}>Retry map</button>
+          <span className="sr-only">Route browsing and trip planning remain available.</span>
+        </div>
       )}
       {contextLost && (
         <p role="status" className="absolute top-14 left-1/2 -translate-x-1/2 rounded-lg bg-[var(--bg)] px-3 py-2 text-sm shadow">
@@ -640,6 +668,24 @@ function routesFC(routes) {
   };
 }
 
+/** Mount only markers inside a generously padded screen-space viewport. */
+function syncViewportMarkers(map, allMarkers, mountedMarkers) {
+  const canvas = map.getCanvas();
+  const margin = 320;
+  const mounted = new Set(mountedMarkers);
+  const next = [];
+  for (const marker of allMarkers) {
+    const point = map.project(marker.getLngLat());
+    const visible = point.x >= -margin && point.y >= -margin
+      && point.x <= canvas.clientWidth + margin && point.y <= canvas.clientHeight + margin;
+    if (visible) {
+      if (!mounted.has(marker)) marker.addTo(map);
+      next.push(marker);
+    } else if (mounted.has(marker)) marker.remove();
+  }
+  return next;
+}
+
 function updateMarkerVisibility(map, markers, clusterMap) {
   const z = map.getZoom();
   const markerSize = Math.max(22, 32 - Math.max(0, z - 10) * 1.1);
@@ -673,7 +719,7 @@ function updateMarkerVisibility(map, markers, clusterMap) {
     }
   }
 
-  const groups = groupScreenMarkers(candidates, markerSize);
+  const groups = groupScreenMarkers(candidates, markerSize + 3);
   let collisionGroups = 0;
   let hiddenCollisions = 0;
   for (const group of groups) {
@@ -733,6 +779,7 @@ function updateMarkerVisibility(map, markers, clusterMap) {
   }
 
   const container = map.getContainer();
+  container.dataset.placeMarkerMountedCount = String(markers.length);
   container.dataset.placeMarkerVisibleCount = String(candidates.length - hiddenCollisions);
   container.dataset.placeMarkerClusterCount = String(collisionGroups);
   container.dataset.placeMarkerHiddenCollisionCount = String(hiddenCollisions);

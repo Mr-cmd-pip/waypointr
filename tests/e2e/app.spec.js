@@ -127,9 +127,16 @@ test('WebGL context loss and restoration announce recovery', async ({ page }) =>
 });
 
 test('failed map style or tile requests do not block the app', async ({ page }) => {
+  const webgl2 = await page.evaluate(() => { try { return Boolean(document.createElement('canvas').getContext('webgl2')); } catch { return false; } });
+  test.skip(!webgl2, 'This browser runtime cannot initialize MapLibre WebGL2.');
   await page.route('https://tiles.openfreemap.org/**', (route) => route.abort('failed'));
   await visit(page);
   await expect(page.getByRole('searchbox', { name: 'Search routes' })).toBeVisible();
+  await expect(page.locator('[data-map-ready]')).toHaveAttribute('data-map-ready', 'true', { timeout: 5_000 });
+  const tileWarning = page.getByRole('status').filter({ hasText: 'Map tiles unavailable' });
+  await expect(tileWarning).toBeVisible();
+  await page.getByRole('button', { name: 'Retry map' }).click();
+  await expect(tileWarning).toBeVisible({ timeout: 5_000 });
   await page.getByRole('link', { name: 'Terminals' }).click();
   await expect(page.getByRole('searchbox', { name: 'Search terminals and ports' })).toBeVisible();
 });

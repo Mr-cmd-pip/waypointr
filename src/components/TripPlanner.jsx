@@ -135,6 +135,7 @@ export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwa
         <p className="eyebrow"><span className="eyebrow-dot" />Journey planner</p>
         <h2 id="trip-planner-title" className="page-title">Where are you going?</h2>
         <p className="page-description">Compare mapped services and see each step before you go.</p>
+        {data?.landmarksStatus === 'unavailable' && <p role="status" className="mt-2 text-sm text-[var(--fg-muted)]">Some landmark suggestions are unavailable. You can still search mapped terminals and stops.</p>}
       </div>
       <div className="planner-endpoints">
         <div className="space-y-0">
