@@ -36,7 +36,7 @@ Issues are public. Do not include private addresses, credentials, phone numbers,
 
 ## Release verification status
 
-The application candidate `e96fff6` is pushed to `main` and deployed to the live site. Its required browser/quality workflow `53169995535` succeeded. The release tag and GitHub prerelease will point to the final documentation/evidence commit after its required CI and Pages checks also succeed.
+The application candidate `e96fff6` is pushed to `main` and deployed to the live site. Its required browser/quality workflow `53169995535` succeeded. The evidence-commit workflow `53172365638` exposed a Mobile WebKit test synchronization race after a viewport change; the test now waits for the mobile responsive branch and the focused local test passes. The final release tag and GitHub prerelease remain gated on a successful full CI run for the fix.
 
 - The completed GitHub quality workflow on `e96fff6` ran the full Playwright matrix: **179 passed, 61 skipped, 0 failed**. The 61 skips are explained in [production verification](PRODUCTION_VERIFICATION.md); opt-in deployed/live map tests were run separately. It also passed **190 unit tests**, typecheck, lint, data/scenario validation and both builds. A local final-candidate Mobile WebKit reflow check passed.
 - Data validation found 154 routes, 0 hard errors and 132 review items; geometry audit found 153 routes with geometry; map audit found 520 findings (0 critical, 53 high, 127 medium, 340 informational).

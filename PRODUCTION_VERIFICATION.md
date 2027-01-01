@@ -7,11 +7,13 @@ Production URL: <https://mr-cmd-pip.github.io/waypointr/>
 | Item | Result |
 |---|---|
 | Previous production commit / rollback reference | `f48804414cddeb8f703bfcdacfe2440c8dfb31d8` |
-| Current deployed commit | `e96fff68565738ac0e583dcb3b38557dcdc84214` |
-| Pages deployment workflow | [53169995508](https://github.com/Mr-cmd-pip/waypointr/actions/runs/53169995508), success |
-| Deployment completion | 2027-01-01 17:02:15 UTC / 2027-01-02 01:02:15 PHT |
+| Application implementation commit used for live route audit | `e96fff68565738ac0e583dcb3b38557dcdc84214` |
+| Release evidence commit | `c78339d8eb14729f6f2cf2942f12f18f9fecb805` |
+| Pages deployment workflow for the evidence commit | [53172365559](https://github.com/Mr-cmd-pip/waypointr/actions/runs/53172365559), success |
+| Evidence deployment completion | 2027-01-01 17:21:25 UTC / 2027-01-02 01:21:25 PHT |
 | URL / base path | `https://mr-cmd-pip.github.io/waypointr/` / `/waypointr/` |
-| Browser/quality workflow | [53169995535](https://github.com/Mr-cmd-pip/waypointr/actions/runs/53169995535), success on `e96fff6` |
+| Browser/quality workflow for app candidate | [53169995535](https://github.com/Mr-cmd-pip/waypointr/actions/runs/53169995535), success on `e96fff6` |
+| Browser/quality workflow for evidence commit | [53172365638](https://github.com/Mr-cmd-pip/waypointr/actions/runs/53172365638), failed only the 200%-text Mobile WebKit measurement after an immediate viewport change; test synchronization is corrected in the final candidate and must pass CI before tagging |
 
 The deployed HTML returned HTTP 200 with the `/waypointr/`-relative CSS and JS, canonical/OG URLs, route-data preload, manifest, icons and favicon. JS, CSS, `routes.json`, manifest, 512px icon and SVG favicon each returned HTTP 200 with expected MIME types. Route data download was approximately 1.15 MB. A production fresh-context smoke ran in Chromium, Firefox and WebKit: 3/3 passed, with no required-resource failures or page exceptions.
 
@@ -23,7 +25,7 @@ Representative production captures (actual MapLibre/WebGL frames):
 |---|---|---|---|
 | ![12L at zoom 9](artifacts/screenshots/phase7/production-12L/12L/zoom-9.png) | ![12L at zoom 17](artifacts/screenshots/phase7/production-12L/12L/zoom-17.png) | ![Provincial bus at zoom 13](artifacts/screenshots/phase7/production-modes/provincial-zoom-13-actual-13.10.jpg) | ![Ferry at zoom 13](artifacts/screenshots/phase7/production-modes/ferry-zoom-13-actual-13.30.jpg) |
 
-- The shared 12L URL opened the combined route overview. A production WebGL2 run selected route `osm-r3169782`, retained its combined-direction state, and exercised integer zooms 6–19 in Chromium, Firefox and WebKit (3/3 passed). Actual production screenshots at zooms 9, 11, 13, 15, 17 and 19 are under `artifacts/screenshots/phase7/production-12L/12L/`.
+- The shared 12L URL opened the combined route overview. Production WebGL2 checks selected route `osm-r3169782` and retained its combined-direction state in Chromium, Firefox and WebKit (3/3 passed). The final deployed commit was rechecked in Chromium through the zoom-control sweep; selected geometry remained rendered at all observed steps. MapLibre's fitted starting camera retained a half-step, so the UI zoom buttons reached 6.50, 7.50, …, 18.50 rather than each exact integer. Screenshot names identify requested target bands 9, 11, 13, 15, 17 and 19; images are under `artifacts/screenshots/phase7/production-12L/12L/`.
 - Live production route checks selected and rendered 17B, 12G, 17C and 17D in bounded one-route runs; 17B covered zooms 6–19, the other three covered representative zooms 9, 11, 13, 15, 17 and 19. CEBRT, a Ceres provincial route and a mapped ferry each rendered through production MapLibre controls at zooms 6–19. Actual screenshots are under `artifacts/screenshots/phase7/production-modes/`.
 - Production selection checks verified both mapped 01K directions, both 13C directions, MY01, MY02 and MY05, and all four 04D records by stable route ID. No page exceptions were observed.
 - The OceanJet Cebu–Tagbilaran record loaded in route details with zero geometry; no sailing line was drawn. It still has an explicit same-way return assumption and third-party fare listing, both disclosed as unverified/incomplete.
@@ -37,7 +39,7 @@ The application’s clean default map does not paint unselected network routes. 
 | Check | Result |
 |---|---|
 | Fresh production route/search/planner/saved/terminal/theme smoke | Passed in Chromium, Firefox and WebKit, with WebGL disabled to verify fallback tools |
-| Live 12L map | Passed with WebGL2 and real OpenFreeMap basemap in Chromium, Firefox and WebKit |
+| Live 12L map | Passed with WebGL2 and real OpenFreeMap basemap in Chromium, Firefox and WebKit; final deployment rechecked in Chromium through target zoom bands 6–19 |
 | 17B, 12G, 17C, 17D | Passed production map selection and zoom checks in Chromium, split into bounded runs |
 | CEBRT, provincial bus, mapped ferry | Passed production map selection/zoom checks in Chromium |
 | 01K/13C directions, MY01/MY02/MY05, 04D variants | Stable route IDs and mapped geometry selected in production Chromium |
@@ -45,6 +47,8 @@ The application’s clean default map does not paint unselected network routes. 
 | Saved route through worker/offline restart | Passed in one temporary persistent Chromium profile |
 | Shared-corridor chooser on the clean default map | Not reachable without an explicit route line; report as unverified, not passed |
 | Physical iOS/Android device verification | Not performed |
-| Fresh npm advisory refresh | Blocked: `registry.npmjs.org` DNS resolution failed in the local environment; the previously completed production-dependency audit reported 0 high vulnerabilities |
+| Production dependency audit | `npm audit --omit=dev`: 0 vulnerabilities (successful network-enabled retry after the initial sandbox DNS failure) |
 
-The initial GitHub browser workflow on `e7e6fa5` failed its 320px/200%-text assertion in CI Mobile WebKit: `scrollWidth=682`, viewport 320. The diagnostic assertion was preserved and improved in the follow-up test commit. The same Mobile WebKit assertion passed locally against the e96 production-shaped build. The complete final workflow on `e96fff6` succeeded: 190 unit tests and 179 Playwright passes, with 61 environment/capability-gated Playwright skips and no failed tests. The 61 skips comprised 25 opt-in live-map cases, five explicit-production-URL cases, ten visual-capture-only cases, four service-worker update cases in non-Chromium projects, and 17 WebGL-dependent cases unavailable in hosted browser profiles. Live production map checks are recorded separately above. GitHub Actions Lighthouse step completed, but logged map tile counts were 0/0 even in the `tiles-available` condition; use the separate real-production Lighthouse measurements, not those fixture/fallback-only CI readings, for the live-map claim.
+The initial GitHub browser workflow on `e7e6fa5` failed its 320px/200%-text assertion in CI Mobile WebKit (`scrollWidth=682`, viewport 320). The diagnostic showed that the final resize from 1920px to 320px was measured before React's `matchMedia` transition completed: the stale desktop branch still had a 448px sidebar, and its map-fallback buttons extended to x=682. The app's settled mobile layout passed locally. The assertion remains intact; the test now waits for the desktop sidebar to unmount before applying 200% text sizing and checking overflow. This focused Mobile WebKit test passes locally. The full e96 workflow succeeded (190 unit tests, 179 Playwright passes, 61 documented skips, 0 failures). The later evidence-commit workflow `53172365638` exposed the race and failed that single test; a fresh full run on the final fix is required before tagging.
+
+The 61 e96 skips comprised 25 opt-in live-map cases, five explicit-production-URL cases, ten visual-capture-only cases, four service-worker update cases in non-Chromium projects, and 17 WebGL-dependent cases unavailable in hosted browser profiles. Live production map checks are recorded separately above. GitHub Actions Lighthouse step completed, but logged map tile counts were 0/0 even in the `tiles-available` condition; use the separate real-production Lighthouse measurements, not those fixture/fallback-only CI readings, for the live-map claim.

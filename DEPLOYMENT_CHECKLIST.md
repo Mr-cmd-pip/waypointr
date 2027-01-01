@@ -10,6 +10,7 @@ The application candidate `e96fff6` is pushed to `main` and deployed through Git
 - GitHub Pages run `53169995508` deployed e96; route assets, `/waypointr/` paths, 12L deep link, live map, representative routes and fresh/returning offline profile were checked.
 - Production Lighthouse ran three times for desktop/mobile with available and blocked tile conditions; results are recorded in `LIVE_LIGHTHOUSE_REPORT.md`.
 - GitHub quality workflow `53169995535` for `e96fff6` passed (190 unit tests; 179 Playwright pass, 61 documented skips; typecheck, lint, data/scenario validation, builds and CI Lighthouse step all completed successfully). The CI Lighthouse run had no live tile requests (0/0), so its score is not used as a production map measurement.
+- Evidence-commit workflow `53172365638` caught a Mobile WebKit test race while switching from desktop to 320px before `matchMedia` settled; the test now waits for the mobile branch and passes in a focused local rerun. The final candidate must pass the complete hosted matrix before tagging.
 
 ## Remaining release steps
 

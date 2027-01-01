@@ -616,6 +616,10 @@ test('mobile, tablet and wide desktop layouts do not overflow horizontally', asy
   // 200% root text sizing approximates the narrower CSS viewport produced by
   // browser zoom and checks that content remains reachable without clipping.
   await page.setViewportSize({ width: 320, height: 568 });
+  // Mobile Safari may dispatch the resize/matchMedia change on a later task.
+  // Wait for React to leave its desktop sidebar branch before measuring the
+  // settled mobile layout; otherwise this samples a transient 448px sidebar.
+  await expect(page.locator('.app-sidebar')).toHaveCount(0);
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
   const zoomWidths = await page.evaluate(() => {
     const viewport = window.innerWidth;
