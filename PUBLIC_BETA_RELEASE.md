@@ -34,14 +34,13 @@ Review the current [known limitations](KNOWN_LIMITATIONS.md), [transportation re
 
 Issues are public. Do not include private addresses, credentials, phone numbers, saved-location screenshots or other sensitive information. WayPointr does not automatically submit reports or attach geolocation.
 
-## Release verification
+## Release verification status
 
-## Candidate verification before publication
+The application candidate `e96fff6` is pushed to `main` and deployed to the live site. Its required browser/quality workflow `53169995535` succeeded. The release tag and GitHub prerelease will point to the final documentation/evidence commit after its required CI and Pages checks also succeed.
 
-- 189 unit tests passed. The full local Playwright production-build suite passed **195**, skipped **45**, and failed **0** across Chromium, Firefox, WebKit, Mobile Chromium and Mobile WebKit. Skips are the documented opt-in/live and screenshot/deployed-URL checks, the desktop-Chromium-only update flow in other projects, and a browser-capability skip. Live production checks remain separate.
-- Typecheck, lint, production build, E2E build, data validation, deterministic contrast audit and production dependency audit passed. Data validation found 154 routes, 0 hard errors and 132 review items; geometry audit found 153 routes with geometry; map audit found 520 findings (0 critical, 53 high, 127 medium, 340 informational).
-- The 500-case routing stress run had 0 invariant violations: median 0.334 ms, P95 419.186 ms, P99 851.482 ms, maximum 1,106.225 ms. The long-tail figures miss the previous P95/P99 targets and remain an honest beta limitation.
+- The completed GitHub quality workflow on `e96fff6` ran the full Playwright matrix: **179 passed, 61 skipped, 0 failed**. The 61 skips are explained in [production verification](PRODUCTION_VERIFICATION.md); opt-in deployed/live map tests were run separately. It also passed **190 unit tests**, typecheck, lint, data/scenario validation and both builds. A local final-candidate Mobile WebKit reflow check passed.
+- Data validation found 154 routes, 0 hard errors and 132 review items; geometry audit found 153 routes with geometry; map audit found 520 findings (0 critical, 53 high, 127 medium, 340 informational).
+- A fresh 500-case deterministic run had 0 invariant violations: median 0.335 ms, P95 369.183 ms, P99 675.482 ms, maximum 979.057 ms. P95 remains above the 300 ms target; P99 and maximum are within their respective targets. The full per-case report is [`ROUTING_STRESS_TEST.md`](ROUTING_STRESS_TEST.md).
+- Production browser, offline-returning-profile and Lighthouse results are in [production verification](PRODUCTION_VERIFICATION.md) and [live Lighthouse results](LIVE_LIGHTHOUSE_REPORT.md). The hosted CI Lighthouse job had zero successful map tile requests even in its available condition; the reported live production measurements were run separately with real map assets. These checks do not establish independently verified real-world route accuracy or physical-device behavior.
 
-The candidate is now proceeding through the existing GitHub Pages workflow. See [production verification](PRODUCTION_VERIFICATION.md) and [live Lighthouse results](LIVE_LIGHTHOUSE_REPORT.md) for the deployed commit, workflow run, browser checks and production measurements. Do not consider publication complete until those records contain verified results.
-
-The previous Phase 6.5 baseline was **READY FOR PUBLIC BETA WITH DOCUMENTED LIMITATIONS**: 185 unit tests, 196 Playwright passes and 39 intentional skips, no routing invariant violations across 500 deterministic cases, accessibility/best-practices/SEO Lighthouse medians of 100, and acknowledged mobile performance, data evidence and physical-device limitations. This release candidate has its own local results above; deployed results remain pending.
+The previous Phase 6.5 recommendation was **READY FOR PUBLIC BETA WITH DOCUMENTED LIMITATIONS**. Its test counts and Lighthouse results are historical baselines, not the current release result.

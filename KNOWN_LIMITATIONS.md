@@ -23,7 +23,7 @@ WayPointr is an informational beta built from a local mapped dataset. It is not 
 
 - Public map style, glyph and vector tile availability depends on the provider and network. Search, route details, saved information and local trip planning continue without WebGL/map tiles after the app data is available.
 - The app does not bulk-cache basemap tiles. A first-time offline visit cannot fetch missing app data or map tiles.
-- Local five-run Lighthouse results show desktop available-tile Performance 97 median and mobile 81; mobile TBT is 798 ms median. No physical Android/iOS device session has been completed for this release candidate.
+- Three-run production Lighthouse medians are 97 desktop and 97 mobile with tiles available, and 99 desktop / 94 mobile with tiles blocked. Cold mobile TBT was 229 ms with tiles and blocked-condition median was 301 ms; these do not consistently meet the 200 ms target. See [`LIVE_LIGHTHOUSE_REPORT.md`](LIVE_LIGHTHOUSE_REPORT.md). No physical Android/iOS device session has been completed.
 - Persistent storage quota failure has unit-level coverage for localStorage state and guarded service-worker cache writes, but actual full Cache Storage exhaustion has not been induced.
 
 ## Feedback privacy
