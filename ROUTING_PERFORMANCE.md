@@ -1,12 +1,12 @@
 # Routing performance
 
-Generated 2027-01-01T08:23:31.641Z. Offline Node benchmark; timings are machine-specific.
+Generated 2027-01-01T14:04:16.798Z. Offline Node benchmark; timings are machine-specific.
 
 - Runtime: Node.js v26.13.0, darwin/arm64
 - Dataset: 154 routes, 2696 stops, 175 directed graph patterns
-- Graph initialization: 93.228 ms
-- Approximate graph heap delta: 20.54 MiB
-- Search response (100 calls): first 19.700 ms; median 19.326 ms; p95 25.053 ms; p99 25.546 ms; worst 25.546 ms
+- Graph initialization: 76.719 ms
+- Approximate graph heap delta: 21.01 MiB
+- Search response (100 calls): first 9.426 ms; median 9.254 ms; p95 9.450 ms; p99 9.879 ms; worst 9.879 ms
 
 ## Journey calculation
 
@@ -14,10 +14,10 @@ Each row is one origin/destination pair. The first call is shown separately as c
 
 | Origin | Destination | Cold (ms) | Median (ms) | p95 (ms) | p99 (ms) | Worst (ms) |
 |---|---|---:|---:|---:|---:|---:|
-| CIT-U | Ayala | 34.487 | 12.783 | 16.457 | 19.232 | 19.232 |
-| CIT-U | IT Park | 17.971 | 16.618 | 18.162 | 20.050 | 20.050 |
-| Cebu Pier 1 | Tagbilaran | 62.371 | 29.745 | 32.948 | 41.052 | 41.052 |
-| Cebu North Bus Terminal | Cebu IT Park | 16.460 | 19.275 | 21.534 | 21.646 | 21.646 |
+| CIT-U | Ayala | 24.014 | 6.608 | 8.633 | 13.245 | 13.245 |
+| CIT-U | IT Park | 7.708 | 7.325 | 8.415 | 8.881 | 8.881 |
+| Cebu Pier 1 | Tagbilaran | 25.110 | 9.297 | 15.158 | 19.091 | 19.091 |
+| Cebu North Bus Terminal | Cebu IT Park | 6.652 | 6.026 | 6.290 | 6.760 | 6.760 |
 
 ## Limits
 

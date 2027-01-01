@@ -42,6 +42,7 @@ const depart = (s) => {
 };
 const errors = [];
 const timings = [];
+const cases = [];
 const categories = Object.create(null);
 const memoryStart = process.memoryUsage().heapUsed;
 
@@ -86,6 +87,7 @@ for (let i = 0; i < 500; i++) {
   const tripModes = modes[i % modes.length];
   const walkingPreference = preferences[i % preferences.length];
   const departure = depart(departureValues[i % departureValues.length]);
+  const diagnostics = [];
   const start = performance.now();
   try {
     const options = planTrip(graph, { name: origin.name, coord: origin.coord }, { name: destination.name, coord: destination.coord }, {
@@ -94,7 +96,33 @@ for (let i = 0; i < 500; i++) {
       departAt: departure,
       maxOptions: 5,
     });
-    timings.push(performance.now() - start);
+    const elapsedMs = performance.now() - start;
+    timings.push(elapsedMs);
+    cases.push({
+      index: i,
+      origin: `${origin.name} [${origin.id || 'synthetic'}]`,
+      destination: `${destination.name} [${destination.id || 'synthetic'}]`,
+      originCoord: origin.coord,
+      destinationCoord: destination.coord,
+      departure: departure.toISOString(),
+      walkingPreference,
+      modes: tripModes || ['all'],
+      elapsedMs,
+      nodesPopped: diagnostics.reduce((n, run) => n + Number(run.popped || 0), 0),
+      edgesExamined: diagnostics.reduce((n, run) => n + Number(run.examinedEdges || 0), 0),
+      successfulRelaxations: diagnostics.reduce((n, run) => n + Number(run.successfulRelaxations || 0), 0),
+      queuePushes: diagnostics.reduce((n, run) => n + Number(run.queuePushes || 0), 0),
+      stalePops: diagnostics.reduce((n, run) => n + Number(run.stale || 0), 0),
+      heapPeak: Math.max(0, ...diagnostics.map((run) => Number(run.peakHeap || 0))),
+      searches: diagnostics.length,
+      candidates: options.length,
+      transfers: options.length ? Math.min(...options.map((option) => option.transfers)) : null,
+      result: options.length ? 'candidate' : 'no candidate',
+      _origin: origin,
+      _destination: destination,
+      _tripModes: tripModes,
+      _departure: departure,
+    });
     for (const [optionIndex, option] of options.entries()) {
       const where = `case ${i}, option ${optionIndex}, ${origin.id || origin.name} → ${destination.id || destination.name}`;
       const fail = (message) => errors.push(`${where}: ${message}`);
@@ -133,8 +161,30 @@ const median = q(0.5);
 const p95 = q(0.95);
 const p99 = q(0.99);
 const max = sorted.at(-1);
+const slowest = [...cases].sort((a, b) => b.elapsedMs - a.elapsedMs).slice(0, 50);
+for (const c of slowest) {
+  const diagnostics = [];
+  const options = planTrip(graph, { name: c._origin.name, coord: c._origin.coord }, { name: c._destination.name, coord: c._destination.coord }, {
+    modes: c._tripModes, walkingPreference: c.walkingPreference, departAt: c._departure, maxOptions: 5, diagnostics,
+  });
+  c.nodesPopped = diagnostics.reduce((n, run) => n + Number(run.popped || 0), 0);
+  c.edgesExamined = diagnostics.reduce((n, run) => n + Number(run.examinedEdges || 0), 0);
+  c.successfulRelaxations = diagnostics.reduce((n, run) => n + Number(run.successfulRelaxations || 0), 0);
+  c.queuePushes = diagnostics.reduce((n, run) => n + Number(run.queuePushes || 0), 0);
+  c.stalePops = diagnostics.reduce((n, run) => n + Number(run.stale || 0), 0);
+  c.heapPeak = Math.max(0, ...diagnostics.map((run) => Number(run.peakHeap || 0)));
+  c.searches = diagnostics.length;
+  c.candidates = options.length;
+  c.transfers = options.length ? Math.min(...options.map((option) => option.transfers)) : null;
+  c._candidateTransfers = options.map((option) => option.transfers);
+}
 const memoryDelta = (process.memoryUsage().heapUsed - memoryStart) / 1024 ** 2;
 const report = `# Routing stress test\n\nGenerated ${new Date().toISOString()}. Deterministic offline invariant test; seed \`0x${seed.toString(16)}\`, ${timings.length} origin/destination combinations, ${routes.length} routes, ${stops.length} stops. No result is a real-world service verification.\n\n## Sampling\n\n| Combination family | Count |\n|---|---:|\n${Object.entries(categories).map(([name, count]) => `| ${name} | ${count} |`).join('\n')}\n\nRuns rotate through 5 mode filters (all, jeepney, bus, ferry, all modes), 3 walking preferences, and Monday morning, Sunday afternoon, and Monday late-night departure times. Inputs include identical points, short synthetic near-point offsets, route endpoint pairs, randomized records from the existing place/landmark/stop dataset, cross-island cases where sampled, and routes without geometry. The PRNG is xorshift32.\n\n## Timing and memory\n\n- Median plan calculation: ${median.toFixed(3)} ms\n- p95: ${p95.toFixed(3)} ms\n- p99: ${p99.toFixed(3)} ms\n- Worst observed: ${max.toFixed(3)} ms\n- Approximate process heap delta: ${memoryDelta.toFixed(2)} MiB (GC is not forced; not a leak measurement)\n\n## Invariants\n\n- Exceptions: ${errors.filter((x) => x.includes(': Error:') || x.includes(': TypeError:')).length}\n- Invalid/negative duration, distance, fare, coordinates, fare-completeness mismatch, filtered mode, unsupported reverse, cross-island walk, or duplicate adjacent walk violations: ${errors.length}\n${errors.length ? `\n\n\`\`\`text\n${errors.slice(0, 100).join('\n')}\n\`\`\`\n` : '\nAll measured algorithmic invariants passed. This does not verify route operation, exact boarding permissions, transfer accessibility, or geographic truth.\n'}`;
 fs.writeFileSync(path.join(root, 'ROUTING_STRESS_TEST.md'), report);
+const slowRows = ['| # | Origin → destination | ms | dijkstra runs | nodes popped | edges examined | stale pops | candidates | result |', '|---:|---|---:|---:|---:|---:|---:|---:|---|', ...slowest.map((c) => `| ${c.index} | ${c.origin.replaceAll('|', '\\|')} → ${c.destination.replaceAll('|', '\\|')} | ${c.elapsedMs.toFixed(2)} | ${c.searches} | ${c.nodesPopped} | ${c.edgesExamined} | ${c.stalePops} | ${c.candidates} | ${c.result} |`)];
+fs.appendFileSync(path.join(root, 'ROUTING_STRESS_TEST.md'), `\n## 50 slowest cases\n\nExpanded coordinates, filters, preferences and operation counts are in \`ROUTING_TAIL_LATENCY.csv\`. These are complete planner wall times including access-stop lookup, Dijkstra profiles and itinerary construction.\n\n${slowRows.join('\n')}\n`);
+const csvEscape = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+const csv = ['index,origin,destination,origin_lnglat,destination_lnglat,departure_iso,walking_preference,modes,elapsed_ms,dijkstra_runs,nodes_popped,edges_examined,priority_queue_pushes,successful_relaxations,stale_pops,peak_heap,candidates,candidate_transfers,result', ...slowest.map((c) => [c.index, c.origin, c.destination, JSON.stringify(c.originCoord), JSON.stringify(c.destinationCoord), c.departure, c.walkingPreference, c.modes.join('|'), c.elapsedMs.toFixed(3), c.searches, c.nodesPopped, c.edgesExamined, c.queuePushes, c.successfulRelaxations, c.stalePops, c.heapPeak, c.candidates, c._candidateTransfers?.join('|') || '', c.result].map(csvEscape).join(','))].join('\n');
+fs.writeFileSync(path.join(root, 'ROUTING_TAIL_LATENCY.csv'), `${csv}\n`);
 console.log(`Routing stress: ${timings.length} cases; median ${median.toFixed(2)} ms; p95 ${p95.toFixed(2)} ms; p99 ${p99.toFixed(2)} ms; max ${max.toFixed(2)} ms; ${errors.length} invariant violations.`);
 if (errors.length) process.exitCode = 1;

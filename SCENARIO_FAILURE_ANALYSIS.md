@@ -1,6 +1,6 @@
 # Scenario failure analysis
 
-Generated 2027-01-01T09:13:02.792Z. This is an offline graph audit, not field validation.
+Generated 2027-01-01T13:54:17.555Z. This is an offline graph audit, not field validation.
 
 ## Previous 32-scenario outcomes reconciled
 

@@ -140,7 +140,7 @@ const at = (base, min) => (base ? new Date(base.getTime() + min * 60000) : null)
  * @param {Set<string>|null} modes  allowed modes (null = all)
  * @param {Profile} prof
  */
-function dijkstra(g, origins, targets, routePenalty, modes, prof) {
+function dijkstra(g, origins, targets, routePenalty, modes, prof, diagnostics = null) {
   const { walkSpeed } = g.opts;
   const isFerry = isFerryEdge(g);
   const N = g.adj.length;
@@ -152,7 +152,13 @@ function dijkstra(g, origins, targets, routePenalty, modes, prof) {
   const prevEdge = new Array(N).fill(null);
   /** @type {Map<number, {wait:number, departure:string|null}>} */
   const boardInfo = new Map();
-  const heap = new MinHeap();
+  const heap = new MinHeap(N);
+  let popped = 0;
+  let stale = 0;
+  let examinedEdges = 0;
+  let successfulRelaxations = 0;
+  let queuePushes = 0;
+  let peakHeap = 0;
   /** origins reached by local transport: no walk or local link may follow */
   const localStart = new Uint8Array(S);
   for (const o of origins) {
@@ -161,14 +167,16 @@ function dijkstra(g, origins, targets, routePenalty, modes, prof) {
       score[o.stop] = c;
       elapsed[o.stop] = t;
       localStart[o.stop] = o.local ? 1 : 0;
-      heap.push(o.stop, c);
+      if (heap.set(o.stop, c)) queuePushes++;
+      peakHeap = Math.max(peakHeap, heap.size);
     }
   }
   let best = Infinity;
   let bestNode = -1;
   while (heap.size) {
     const { val: u, key } = /** @type {{val:number,key:number}} */ (heap.pop());
-    if (key > score[u]) continue;
+    popped++;
+    if (key > score[u]) { stale++; continue; }
     if (key >= best) break;
     if (u < S) {
       const t = targets.get(u);
@@ -179,6 +187,7 @@ function dijkstra(g, origins, targets, routePenalty, modes, prof) {
       }
     }
     for (const e of g.adj[u]) {
+      examinedEdges++;
       let c;
       let dt;
       let info = null;
@@ -221,10 +230,13 @@ function dijkstra(g, origins, targets, routePenalty, modes, prof) {
         prev[e.to] = u;
         prevEdge[e.to] = e;
         if (info) boardInfo.set(e.to, info);
-        heap.push(e.to, nd);
+        if (heap.set(e.to, nd)) queuePushes++;
+        successfulRelaxations++;
+        peakHeap = Math.max(peakHeap, heap.size);
       }
     }
   }
+  if (diagnostics) diagnostics.push({ popped, stale, examinedEdges, successfulRelaxations, queuePushes, peakHeap, reached: bestNode >= 0 });
   if (bestNode < 0) return null;
   /** @type {{edge: import('./graph.js').Edge, node:number, from:number}[]} */
   const steps = [];
@@ -379,7 +391,7 @@ function summarise(legs, departAt) {
  * @param {Graph} g
  * @param {Endpoint} from
  * @param {Endpoint} to
- * @param {{maxOptions?:number, modes?:string[]|null, departAt?:Date|null, walkingPreference?:'minimum'|'balanced'|'extended'}} [o]
+ * @param {{maxOptions?:number, modes?:string[]|null, departAt?:Date|null, walkingPreference?:'minimum'|'balanced'|'extended', diagnostics?:Array<Record<string, number|boolean>>}} [o]
  * @returns {TripOption[]} sorted by total time; labelled options are always kept
  */
 export function planTrip(g, from, to, o = {}) {
@@ -389,6 +401,7 @@ export function planTrip(g, from, to, o = {}) {
   const walkingPreference = WALKING_PREFERENCES[o.walkingPreference] ? o.walkingPreference : 'balanced';
   const walking = WALKING_PREFERENCES[walkingPreference];
   const base = { transferPenalty: g.opts.transferPenalty, walkWeight: walking.walkWeight, walkPreference: walkingPreference, departAt };
+  const diagnostics = Array.isArray(o.diagnostics) ? o.diagnostics : null;
 
   // Identical endpoints should not produce arbitrary transit detours from
   // nearby stops. Preserve a zero-distance walk result for this case only.
@@ -406,11 +419,24 @@ export function planTrip(g, from, to, o = {}) {
 
   const origins = accessStops(g, from.coord, walkingPreference);
   const targets = new Map(accessStops(g, to.coord, walkingPreference).map((t) => [t.stop, t]));
+  const run = (penalty, profile) => {
+    if (!diagnostics) return dijkstra(g, origins, targets, penalty, modes, profile);
+    const startedAt = performance.now();
+    const counters = [];
+    const result = dijkstra(g, origins, targets, penalty, modes, profile, counters);
+    diagnostics.push({ elapsedMs: performance.now() - startedAt, ...counters[0] });
+    return result;
+  };
   if (origins.length && targets.size) {
     const seen = new Set();
     const add = (res, prof) => {
       if (!res) return null;
       const opt = toOption(g, from, to, res, origins, targets, prof);
+      // pruneDetours unconditionally rejects a journey that leaves and later
+      // revisits an island. Do that before adding it to the alternatives pool;
+      // otherwise rejected candidates can trigger identical penalty-free
+      // searches and inflate the planner's worst-case work.
+      if (revisitsIsland(opt)) return null;
       if (seen.has(opt.signature)) return opt;
       seen.add(opt.signature);
       transit.push(opt);
@@ -419,13 +445,20 @@ export function planTrip(g, from, to, o = {}) {
     // 1) one search per profile
     for (const p of Object.values(PROFILES)) {
       const prof = { ...base, ...p };
-      add(dijkstra(g, origins, targets, new Map(), modes, prof), prof);
+      add(run(new Map(), prof), prof);
     }
     // 2) variety: penalise routes already used and search again
     const penalty = new Map();
-    for (let i = 0; i < maxOptions + 2 && transit.length < maxOptions + 2; i++) {
+    for (let i = 0; i < maxOptions && transit.length < maxOptions; i++) {
       for (const t of transit) for (const l of t.legs) if (l.type === 'ride') penalty.set(l.routeId, (penalty.get(l.routeId) || 0) + g.opts.alternativePenalty);
-      if (!add(dijkstra(g, origins, targets, penalty, modes, base), base)) break;
+      const acceptedBefore = transit.length;
+      const result = add(run(penalty, base), base);
+      // An empty penalty yields exactly the same search next time. This occurs
+      // when all profile candidates were rejected (e.g. an island revisit).
+      if (!result && !penalty.size) break;
+      // The route penalties are derived from accepted candidates. If this run
+      // adds none, the next iteration would repeat the exact same search.
+      if (transit.length === acceptedBefore) break;
     }
   }
 
