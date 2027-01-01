@@ -141,8 +141,12 @@ test('MY01 defaults to its mapped direction and keeps the selected geometry visi
   const routes = await response.json();
   const route = routes.find((item) => item.code === 'MY01');
   expect(route).toBeTruthy();
+  const routeLoadStarted = Date.now();
   await page.goto(`${APP_BASE_URL}#/route/${encodeURIComponent(route.groupId)}?r=${encodeURIComponent(route.id)}`);
-  await expect(page.getByText('MY01', { exact: true }).first()).toBeVisible();
+  // The page loads the bundled transit dataset before mounting route details;
+  // mobile emulation can take longer under the full serial browser matrix.
+  await expect(page.locator('#route-title')).toBeVisible({ timeout: 15_000 });
+  console.log(`MY01 detail ready: ${info.project.name} ${Date.now() - routeLoadStarted}ms`);
   await expect(page.getByRole('navigation', { name: 'Direction' }).getByRole('link', { name: /Inbound/ })).toHaveAttribute('aria-current', 'page');
   const map = page.locator('[data-selected-route]');
   const hasCanvas = await page.locator('.maplibregl-canvas').count();
@@ -152,13 +156,22 @@ test('MY01 defaults to its mapped direction and keeps the selected geometry visi
   expect(Number(await map.getAttribute('data-selected-route-components'))).toBeGreaterThan(0);
   await page.waitForFunction(() => Number(document.querySelector('[data-selected-route]')?.getAttribute('data-rendered-route-features')) > 0, undefined, { timeout: 5000 });
   await capture(page, info, 'geometry-my01-fit-route');
+  // Route selection animates to fitBounds. Cancel that camera transition before
+  // checking exact zoom thresholds so a slow browser cannot finish the old fit
+  // after a direct test jump and overwrite the value under assertion.
+  await page.evaluate(() => window.__waypointrE2EMap?.stop());
   for (const target of [6, 7, 8, 9, 10, 11, 11.3, 12, 12.5, 13, 13.5, 14, 15, 15.5, 16, 17, 18, 19]) {
     // Drive the exact camera state across all device projects. Browser gesture
     // emulation differs on mobile WebKit and is covered by input-specific tests.
-    await page.evaluate((zoom) => window.__waypointrE2EMap?.jumpTo({ zoom }), target);
-    await expect.poll(async () => Number(await map.getAttribute('data-map-zoom'))).toBeCloseTo(target, 2);
-    const actual = Number(await map.getAttribute('data-map-zoom'));
+    const actual = await page.evaluate((zoom) => {
+      const camera = window.__waypointrE2EMap;
+      if (!camera) throw new Error('E2E MapLibre camera was not initialized.');
+      camera.stop();
+      camera.jumpTo({ zoom });
+      return camera.getZoom();
+    }, target);
     expect(actual).toBeCloseTo(target, 2);
+    await expect(map).toHaveAttribute('data-map-zoom', target.toFixed(2));
     // At high zoom the map center can leave a long route's geometry. The
     // selected source identity must persist; Fit route below verifies the
     // complete route can be brought back into view.
@@ -330,6 +343,21 @@ test('offline mode still loads bundled data and supports route search', async ({
   await search.fill('13C');
   await expect(page.getByText(/1\s+line/i)).toBeVisible();
   await expect(page.getByRole('link', { name: /13C/ }).first()).toBeVisible();
+});
+
+test('production SEO metadata, robots and sitemap are valid for the GitHub Pages URL', async ({ page, request }) => {
+  await page.addInitScript(noWebGL);
+  await visit(page, '/#/');
+  await expect(page).toHaveTitle(/WayPointr/);
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /jeepney, bus and ferry routes/);
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://mr-cmd-pip.github.io/waypointr/');
+  await expect(page.locator('meta[property="og:url"]')).toHaveAttribute('content', 'https://mr-cmd-pip.github.io/waypointr/');
+  const robots = await request.get(appUrl('/robots.txt'));
+  expect(robots.ok()).toBe(true);
+  expect(await robots.text()).toContain('User-agent: *');
+  const sitemap = await request.get(appUrl('/sitemap.xml'));
+  expect(sitemap.ok()).toBe(true);
+  expect(await sitemap.text()).toContain('https://mr-cmd-pip.github.io/waypointr/');
 });
 
 test('location permission denial and unsupported destinations get useful feedback', async ({ page, context }) => {

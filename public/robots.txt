@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /waypointr/
+
+Sitemap: https://mr-cmd-pip.github.io/waypointr/sitemap.xml

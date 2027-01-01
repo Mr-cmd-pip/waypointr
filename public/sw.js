@@ -11,11 +11,13 @@ const TILES = `${VERSION}-tiles`;
 const BASEMAP = `${VERSION}-basemap`; // style JSON, sprites, fonts: never trimmed
 const MAX_TILES = 600;
 
-const PRECACHE = ['./', './index.html', './manifest.webmanifest', './favicon.svg', './logo.svg',
+const PRECACHE = ['./', './index.html', './offline.html', './manifest.webmanifest', './favicon.svg', './logo.svg', './robots.txt', './sitemap.xml',
   './data/routes.json', './data/stops.json', './data/places.json', './data/landmarks.json', './data/meta.json'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
+  // Updates remain waiting while existing tabs use the current asset/data
+  // version. The first install activates normally; localStorage stays intact.
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(PRECACHE)));
 });
 
 self.addEventListener('activate', (e) => {
@@ -32,14 +34,48 @@ async function trim(cacheName, max) {
   for (let i = 0; i < keys.length - max; i++) await c.delete(keys[i]);
 }
 
+function validData(req, response) {
+  return response.clone().json().then((value) => {
+    const path = new URL(req.url).pathname;
+    if (/\/(routes|stops|places|landmarks)\.json$/.test(path)) return Array.isArray(value);
+    if (/\/meta\.json$/.test(path)) return !!value && typeof value === 'object' && !Array.isArray(value);
+    return false;
+  }).catch(() => false);
+}
+
+const unavailable = (message, status = 503) => new Response(message, {
+  status,
+  headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+});
+const shellResponse = (path) => caches.open(SHELL).then((cache) => cache.match(new URL(path, self.registration.scope).href, { ignoreSearch: true }));
+
 /** Serve from cache, update in the background. */
-async function staleWhileRevalidate(req, cacheName) {
+async function staleWhileRevalidate(req, cacheName, isData = false) {
   const cache = await caches.open(cacheName);
-  const hit = await cache.match(req, { ignoreSearch: true });
-  const net = fetch(req).then((res) => {
-    if (res.ok) cache.put(req, res.clone());
+  const shellCache = isData ? await caches.open(SHELL) : null;
+  let hit = await cache.match(req, { ignoreSearch: true, ignoreVary: true });
+  let hitCache = cache;
+  if (isData && !hit) {
+    hitCache = shellCache;
+    hit = await hitCache.match(req, { ignoreSearch: true, ignoreVary: true });
+  }
+  if (isData && hit && !await validData(req, hit)) {
+    await hitCache.delete(req);
+    hit = null;
+    if (shellCache && hitCache !== shellCache) {
+      const precached = await shellCache.match(req, { ignoreSearch: true, ignoreVary: true });
+      if (precached && await validData(req, precached)) hit = precached;
+      else if (precached) await shellCache.delete(req);
+      if (hit) hitCache = shellCache;
+    }
+  }
+  const net = fetch(req).then(async (res) => {
+    if (!res.ok) return res;
+    if (isData && !await validData(req, res)) return unavailable('Transportation data response was invalid.', 502);
+    await cache.put(req, res.clone()).catch(() => {});
     return res;
-  }).catch(() => hit);
+  }).catch(() => hit || Response.error());
+  if (isData && !hit) return net;
   return hit || net;
 }
 
@@ -51,10 +87,12 @@ self.addEventListener('fetch', (e) => {
   if (url.origin === self.location.origin) {
     if (req.mode === 'navigate') {
       // network-first for the page so deploys show up, cached shell offline
-      e.respondWith(fetch(req).catch(() => caches.match('./index.html', { ignoreSearch: true })));
+      e.respondWith(fetch(req).catch(async () => (await shellResponse('./index.html'))
+        || (await shellResponse('./offline.html'))
+        || unavailable('WayPointr is offline and its application shell is not cached.')));
       return;
     }
-    e.respondWith(staleWhileRevalidate(req, url.pathname.includes('/data/') ? DATA : SHELL));
+    e.respondWith(staleWhileRevalidate(req, url.pathname.includes('/data/') ? DATA : SHELL, url.pathname.includes('/data/')));
     return;
   }
 
@@ -63,11 +101,9 @@ self.addEventListener('fetch', (e) => {
       e.respondWith(staleWhileRevalidate(req, BASEMAP));
       return;
     }
-    e.respondWith(
-      staleWhileRevalidate(req, TILES).then((res) => {
-        trim(TILES, MAX_TILES);
-        return res;
-      })
-    );
+    e.respondWith(staleWhileRevalidate(req, TILES).then(async (res) => {
+      await trim(TILES, MAX_TILES).catch(() => {});
+      return res;
+    }));
   }
 });
