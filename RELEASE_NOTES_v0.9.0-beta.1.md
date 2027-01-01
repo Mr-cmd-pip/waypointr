@@ -20,7 +20,7 @@ The current data review contains 132 items; findings overlap and do not represen
 
 ## Verification
 
-- GitHub quality workflow: 190 unit tests passed; Playwright 179 passed, 61 documented environment/capability-gated skips, 0 failed; typecheck, lint, data/scenario checks and production builds passed.
+- Final GitHub quality workflow: 190 unit tests passed; Playwright 180 passed, 60 documented environment/capability-gated skips, 0 failed; typecheck, lint, data/scenario checks and production builds passed.
 - Separate production browser checks covered Chromium, Firefox and WebKit mapless commuter flows, plus live WebGL2/MapLibre 12L rendering in all three engines and representative buses/ferries/routes in Chromium.
 - Three-run production Lighthouse measurements are documented in [`LIVE_LIGHTHOUSE_REPORT.md`](LIVE_LIGHTHOUSE_REPORT.md). Physical iOS/Android checks were not performed.
 
