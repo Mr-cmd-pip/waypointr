@@ -1,5 +1,7 @@
 # Production readiness — Phase 6
 
+This is the historical Phase 6 assessment. Phase 6.5 supersedes the release recommendation with [RELEASE_READINESS_FINAL.md](RELEASE_READINESS_FINAL.md): **ready for public beta with documented limitations**, not a full public-release claim.
+
 ## Recommendation
 
 **Not ready for public release against the requested performance targets.** The application build, SEO, accessibility, data validation, routing invariants, and focused browser checks are healthy. Isolated Lighthouse performance is 75 desktop / 73 mobile in available-tile medians, with TBT above one second. Transportation data still has 132 validator review items and 520 map audit findings; they are intentionally preserved and remain an external accuracy obligation.

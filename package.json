@@ -20,6 +20,8 @@
     "lint": "eslint src scripts tests *.config.js",
     "audit:lighthouse": "node scripts/run-lighthouse.mjs",
     "audit:browser-stress": "node scripts/audit-browser-stress.mjs",
+    "audit:memory": "node scripts/audit-memory-stability.mjs",
+    "audit:startup-profile": "node scripts/profile-startup.mjs",
     "data:fetch": "node scripts/fetch-osm.mjs",
     "data:build": "node scripts/fetch-osm.mjs --offline",
     "icons": "node scripts/make-icons.mjs",

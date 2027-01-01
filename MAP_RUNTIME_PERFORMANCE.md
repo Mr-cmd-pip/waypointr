@@ -17,6 +17,10 @@ The Chromium 1366×768 E2E run used a deterministic style fixture and completed 
 
 End-of-run Chromium reported 56.8 MB used JS heap / 123 MB total JS heap, 1,390 DOM nodes, 9 map sources and 76 layers. A single heap sample without forced GC cannot prove a leak or a clean memory plateau. Detailed GPU memory and frame-time profiling were not available from this headless run. The raw generated JSON was kept out of the commit; these summary values are the retained evidence.
 
-## Remaining runtime work
+## Phase 6 remaining runtime work (historical)
 
-The current score gap is not a tile failure alone: isolated available-tile runs still have 1.35–1.71 s median TBT. Profile React render count and MapView initialization in a real browser trace before any further optimization. The desktop deterministic fixture is not evidence of map smoothness on physical lower-end mobile hardware.
+The Phase 6 score gap was not a tile failure alone: isolated available-tile runs still had 1.35–1.71 s median TBT. The Phase 6.5 follow-up below updates the current local measurements. The desktop deterministic fixture is not evidence of map smoothness on physical lower-end mobile hardware.
+
+## Phase 6.5 follow-up
+
+In the current five-run matrix, available-tile desktop TBT is 183 ms median and mobile is 798 ms. Blocked-tile medians are 534 ms desktop and 438 ms mobile. Available-tile Desktop Performance median is 97; Mobile is 81. Thus the former TBT baseline improved substantially, but mobile remains above target and the blocked condition is not uniformly cheaper. Search/directory/map ready on the fixture were 200/322/540 ms desktop and 87/176/307 ms mobile. The 100-route interaction stress retained no page errors; fixture source/layer counts were stable during five post-GC cycles. Full conditions and limitations: [FINAL_LIGHTHOUSE_REPORT.md](FINAL_LIGHTHOUSE_REPORT.md) and [MEMORY_STABILITY.md](MEMORY_STABILITY.md).

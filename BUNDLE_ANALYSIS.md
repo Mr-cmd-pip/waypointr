@@ -7,18 +7,21 @@ Sizes below are from the normal production build. Compression is calculated loca
 | Asset | Raw | gzip | Brotli |
 |---|---:|---:|---:|
 | App entry (before recorded baseline) | 326,542 B | 101,467 B | — |
-| App entry (current) | 258,502 B | 81,264 B | 70,651 B |
+| App entry (Phase 6 baseline) | 258,502 B | 81,264 B | 70,651 B |
+| App entry (Phase 6.5 production build) | 261,305 B | 82,054 B | 71,238 B |
 | MapLibre vendor chunk | 1,105,871 B | 300,113 B | 246,031 B |
 | MapLibre worker | 556,631 B | 160,400 B | 131,893 B |
-| MapView chunk | 29,134 B | 8,856 B | 7,859 B |
-| TripPlanner chunk | 22,926 B | 7,259 B | 6,424 B |
-| Planner algorithm chunk | 11,739 B | 4,772 B | 4,385 B |
+| MapView chunk | 30,034 B | 9,105 B | 8,063 B |
+| TripPlanner chunk | 23,144 B | 7,315 B | 6,469 B |
+| Planner algorithm chunk | 12,713 B | 5,150 B | 4,723 B |
 | RouteDetail chunk | 11,581 B | 4,018 B | 3,531 B |
 | Places chunk | 11,002 B | 3,485 B | 3,130 B |
 | Routing graph chunk | 4,870 B | 2,150 B | 1,966 B |
 | App CSS | 127,611 B | 21,394 B | 17,714 B |
 
 Entry JS fell 20.8% raw and 20.0% gzip from the comparable baseline. Route planner and detailed route UI code are separate chunks. MapLibre remains the largest required dependency and is loaded when the default map initializes; removing it or serving a no-map Lighthouse variant was rejected as a false optimization.
+
+Phase 6.5 adds the current build above; the tiny entry increase is update UI / fallback feedback and does not replace the previous like-for-like Phase 6 reduction. Current compression is Node zlib `gzipSync` / `brotliCompressSync`; Vite's printed gzip estimate uses a different compressor and may differ slightly. The MapLibre vendor chunk remains 1,105,871 B raw / 300,113 B gzip / 246,031 B Brotli, and its worker remains 556,631 B raw / 160,400 B gzip / 131,893 B Brotli.
 
 ## Transportation JSON
 

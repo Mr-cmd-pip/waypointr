@@ -1,5 +1,7 @@
 # Lighthouse report — Phase 6
 
+This file preserves the historical Phase 6 baseline. It is superseded for current implementation by the five-run Phase 6.5 matrix in [FINAL_LIGHTHOUSE_REPORT.md](FINAL_LIGHTHOUSE_REPORT.md). The current local result no longer reproduces the multi-second blocked-tile LCP; mobile TBT remains above target.
+
 Lighthouse 13.9.1 ran on the production build at `http://127.0.0.1:4174/`. Each device/condition had three runs (cold, warm, warm); the report uses the median. The tile-available runs recorded 7/7 successful OpenFreeMap requests. Tile-blocked runs intercepted the public tile host. The user agent was local Headless Chrome 161; this is not a physical-device or public-URL run.
 
 | Device | Tiles | Performance | Accessibility | Best practices | SEO | FCP | LCP | TBT | CLS | Speed Index |

@@ -35,3 +35,7 @@ Targets of desktop ≥95, mobile ≥90, LCP ≤2.5 s and TBT ≤200 ms are not m
 ## Evidence
 
 Raw per-run HTML, traces and `summary.json` are under `artifacts/lighthouse/phase6/{baseline,after,final}/`. See [LIGHTHOUSE_REPORT.md](LIGHTHOUSE_REPORT.md), [BUNDLE_ANALYSIS.md](BUNDLE_ANALYSIS.md), and [MAP_RUNTIME_PERFORMANCE.md](MAP_RUNTIME_PERFORMANCE.md).
+
+## Phase 6.5 follow-up
+
+Phase 6.5 added independent startup profiling, five-cycle memory checks, a top-50 routing tail CSV, and a five-run-per-profile/condition Lighthouse matrix. The new matrix supersedes the numbers above for current code; historical Phase 6 observations remain for comparison. Current available-tile performance medians are desktop 97 and mobile 81; blocked medians are 87 and 89. Desktop available-tile TBT is 183 ms median; mobile is 798 ms. Blocked-tile LCP is now below 1 second in both profiles. The mobile TBT / score target remains unmet. See [FINAL_LIGHTHOUSE_REPORT.md](FINAL_LIGHTHOUSE_REPORT.md), [PERFORMANCE_BOTTLENECKS.md](PERFORMANCE_BOTTLENECKS.md), and [RELEASE_READINESS_FINAL.md](RELEASE_READINESS_FINAL.md).

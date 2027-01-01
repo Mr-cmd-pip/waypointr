@@ -9,6 +9,8 @@ const chromeLauncher = require('chrome-launcher');
 const url = process.env.LIGHTHOUSE_URL || 'http://127.0.0.1:4174';
 const outputRoot = process.env.LIGHTHOUSE_OUTPUT || 'artifacts/lighthouse/phase6/baseline';
 const runsPerCondition = Number(process.env.LIGHTHOUSE_RUNS || 3);
+const profiles = (process.env.LIGHTHOUSE_PROFILES || 'desktop,mobile').split(',').filter((x) => ['desktop', 'mobile'].includes(x));
+const conditions = (process.env.LIGHTHOUSE_CONDITIONS || 'tiles-available,tiles-blocked').split(',').filter((x) => ['tiles-available', 'tiles-blocked'].includes(x));
 const server = process.env.LIGHTHOUSE_URL ? null : spawn(process.execPath, [
   './node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '4174', '--strictPort', '--bypass-lock',
 ], { stdio: 'ignore' });
@@ -26,6 +28,7 @@ function summarize(lhr) {
   const network = lhr.audits['network-requests']?.details?.items || [];
   const mapRequests = network.filter((request) => /tiles\.openfreemap\.org/.test(request.url));
   const performance = lhr.categories.performance.score;
+  const auditDetails = (id) => lhr.audits[id]?.details?.items?.slice(0, 20) || [];
   const networkTransferBytes = network.reduce((total, request) => total + (request.transferSize || 0), 0);
   const networkResourceBytes = network.reduce((total, request) => total + (request.resourceSize || 0), 0);
   return {
@@ -49,6 +52,11 @@ function summarize(lhr) {
     mainThreadWork: (lhr.audits['mainthread-work-breakdown']?.details?.items || []).map((item) => ({ group: item.groupLabel, durationMs: item.duration })),
     scriptBootup: (lhr.audits['bootup-time']?.details?.items || []).slice(0, 8).map((item) => ({ url: item.url, durationMs: item.total, scriptingMs: item.scripting })),
     unusedJavaScriptBytes: lhr.audits['unused-javascript']?.details?.items?.reduce((total, item) => total + (item.wastedBytes || 0), 0) ?? null,
+    lcpElement: auditDetails('largest-contentful-paint-element').map((item) => ({ type: item.type, snippet: item.node?.snippet || null, selector: item.node?.selector || null, url: item.url || null })),
+    lcpBreakdown: auditDetails('lcp-breakdown').map((item) => ({ phase: item.subpart, durationMs: item.duration, timingMs: item.timing })),
+    lcpAuditIds: Object.keys(lhr.audits).filter((id) => /lcp|largest-contentful-paint/i.test(id)),
+    lcpInsights: Object.fromEntries(Object.entries(lhr.audits).filter(([id]) => /lcp|largest-contentful-paint/i.test(id)).map(([id, audit]) => [id, { score: audit.score, displayValue: audit.displayValue, description: audit.description, details: audit.details } ])),
+    renderBlockingResources: auditDetails('render-blocking-resources').map((item) => ({ url: item.url, wastedMs: item.wastedMs })),
     warnings: lhr.runWarnings || [],
     finalUrl: lhr.finalUrl,
     fetchTime: lhr.fetchTime,
@@ -71,8 +79,8 @@ try {
   chrome = await chromeLauncher.launch({ chromeFlags: ['--headless', '--no-sandbox', '--disable-dev-shm-usage'] });
   const results = [];
 
-  for (const profile of ['desktop', 'mobile']) {
-    for (const condition of ['tiles-available', 'tiles-blocked']) {
+  for (const profile of profiles) {
+    for (const condition of conditions) {
       for (let run = 1; run <= runsPerCondition; run++) {
         const settings = {
           port: chrome.port,
@@ -87,6 +95,7 @@ try {
         const dir = `${outputRoot}/${profile}/${condition}`;
         await mkdir(dir, { recursive: true });
         await writeFile(`${dir}/run-${run}.html`, Array.isArray(result.report) ? result.report.join('\n') : result.report);
+        await writeFile(`${dir}/run-${run}.json`, JSON.stringify(row, null, 2));
         results.push(row);
         console.log(`${profile} ${condition} ${row.cache}#${run}: perf=${row.performance} a11y=${row.accessibility} bp=${row.bestPractices} seo=${row.seo} FCP=${Math.round(row.fcpMs)}ms LCP=${Math.round(row.lcpMs)}ms TBT=${Math.round(row.tbtMs)}ms CLS=${row.cls?.toFixed(3)} SI=${Math.round(row.speedIndexMs)}ms bytes=${row.transferBytes} map=${row.mapResponses200}/${row.mapRequests} 200`);
       }
