@@ -6,6 +6,7 @@ import { useState } from 'react';
 import LocationInput from './LocationInput.jsx';
 import TripPlanner from './TripPlanner.jsx';
 import RouteBrowser from './RouteBrowser.jsx';
+import RouteDetail from './RouteDetail.jsx';
 import { norm } from '../lib/search.js';
 
 afterEach(cleanup);
@@ -179,5 +180,26 @@ describe('RouteBrowser', () => {
     expect(screen.getByText('04D via Escario and Jones')).toBeTruthy();
     expect(screen.getByText('04D via Ramos')).toBeTruthy();
     expect(screen.getAllByRole('link')).toHaveLength(2);
+  });
+});
+
+describe('RouteDetail fare confidence', () => {
+  it('labels incomplete numeric fares as reported and not a complete total', () => {
+    const item = route('oceanjet-test', null, 'ferry', {
+      name: 'OceanJet Cebu–Tagbilaran',
+      source: { type: 'manual', url: 'https://example.com/fare' },
+      fare: { amount: 960, complete: false, comparisonEligible: false, text: '₱960 tourist / open air; ₱1,450 business', label: 'Unverified listing' },
+    });
+    const variant = { key: item.id, route: item, status: 'same-relation', from: 'Cebu', to: 'Tagbilaran', reversed: false };
+    render(<RouteDetail
+      data={{ stopById: new Map(), meta: {} }}
+      group={{ id: item.groupId, routes: [item] }}
+      variants={[variant]}
+      variant={variant}
+      onFocus={() => {}}
+      favs={{ isRouteFav: () => false, toggleRoute: () => {} }}
+    />);
+    expect(screen.getByText(/Reported fare: ₱960 tourist \/ open air; ₱1,450 business; complete total unverified/)).toBeTruthy();
+    expect(screen.getByText(/Confirm the full amount and fees with the operator/)).toBeTruthy();
   });
 });

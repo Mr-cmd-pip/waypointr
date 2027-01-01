@@ -150,10 +150,15 @@ export default function RouteDetail({ data, group, variants, variant, onFocus, f
         <dd>
           {r.fare ? <>
             <span>{r.fare.formula
-              ? variant.status === 'combined'
+              ? r.fare.complete === false
+                ? `Reported base: ${peso(r.fare.formula.base)}; distance charges apply; complete total unverified`
+                : variant.status === 'combined'
                 ? `Estimated rule: ${peso(r.fare.formula.base)} base; distance fare applies`
                 : `${peso(r.fare.formula.base)} base fare; distance fare applies (estimate)`
-              : r.fare.text || <Unverified>Fare details unverified</Unverified>}</span>
+              : r.fare.complete === false
+                ? `Reported fare: ${r.fare.text || 'partial listing'}; complete total unverified`
+                : r.fare.text || <Unverified>Fare details unverified</Unverified>}</span>
+            {r.fare.complete === false && <p className="mt-1 text-xs text-[var(--fg-muted)]">This fare is incomplete or unverified. Confirm the full amount and fees with the operator.</p>}
             <details className="route-data-disclosure mt-1 text-sm text-[var(--fg-muted)]">
               <summary className="min-h-9 cursor-pointer font-medium text-[var(--focus)]">Fare rule and sources</summary>
               <FareText fare={r.fare} discounts={data.meta.discounts} />
