@@ -1,25 +1,23 @@
-# Cross-browser regression
+# Cross-browser regression — Phase 6
 
-## Configuration
+## Full suite
 
-The Playwright project matrix is Chromium, Firefox, WebKit, Pixel 7 (mobile Chromium), and iPhone 13 (mobile WebKit). Tests run against `vite preview` serving the production E2E build. The E2E mode supplies a deterministic MapLibre style fixture; service workers are blocked to keep offline/data tests reproducible. Live tile integration uses opt-in `@live` tests and is reported separately.
+The final complete five-project Playwright run (Chromium, Firefox, WebKit, Mobile Chromium, Mobile WebKit) finished with **195 passed, 0 failed, 35 skipped** in 21.0 minutes. It followed investigation and correction of the three failures from an earlier run:
 
-## Runner blocker
+1. Chromium route-geometry test queried stale `data-selected-route` attributes although MapView exposed current `data-highlight-*` values. The assertion was changed to stable declarative attributes and a directional flag.
+2. Firefox MY01 camera test stalled during a full serial suite while direct zoom jumps raced the route-fit animation. The failure screenshot showed the selected route; the test now stops the animation before exact camera checks and reads the MapLibre zoom directly.
+3. Firefox corrupted-cache test assumed any offline data recovery must show an app retry screen. Firefox's valid HTTP cache can recover a valid copy. The test now accepts either valid cached route data or the app retry state and asserts malformed JSON is not retained in CacheStorage.
 
-The default local sandbox denied loopback bind (`EPERM`) and Chromium process startup (macOS Mach-port permission). Installed browser binaries and CI setup were present. Running with the supported permitted local browser runner resolved the localhost/browser launch restriction without changing system protections. The workflow in `.github/workflows/browser-tests.yml` remains a reproducible CI alternative.
+The 35 skips are exactly 25 opt-in live-map cases (five `@live` tests × five projects) and 10 optional screenshot-capture cases (two capture tests × five projects). Those skips are not counted as passes. The live-map tests were run separately and passed **5/5 Chromium** and **4/4 Firefox/WebKit** against public tiles. Earlier focused reruns also passed **8/8** Chromium/Firefox selector, zoom and corrupt-cache regressions.
 
-## Coverage
+## Coverage and limits
 
-The suite covers route browsing/search/filtering, variant and direction selection, saved data, terminals, planning, swap/walking/departure controls, itinerary steps, map selection/reset, history, theme, offline behavior, WebGL failure/recovery, and responsive layouts. Deterministic fixture tests are distinct from external tile requests.
+| Area | Evidence | Result |
+|---|---|---|
+| Deterministic UI and routing | Full five-project suite | 195 pass; 0 fail; 35 gated skips |
+| Live tiles + WebGL | Chromium, Firefox, WebKit; OpenFreeMap | 9/9 pass; 7/7 Lighthouse resources returned HTTP 200 per available profile sample |
+| Offline/corrupt cached data | Full five-project suite | Offline and corrupt-cache flows passed across all five projects |
+| Accessibility | axe checks in suite; Lighthouse | No serious/critical axe violations in tested states; Lighthouse 100/100 all profiles |
+| Production SEO | E2E metadata/robots/sitemap test | Correct `/waypointr/` metadata and resources |
 
-Responsive coverage includes 320, 360, 375, 390, 412, 430, 768, 1024, 1366, 1440 and 1920 px widths, plus 844×390 and 932×430 landscape cases. A root text size of 200% is checked at 320 px. Playwright mobile emulation does not reproduce every native OS keyboard, pinch gesture or GPU limit.
-
-## Results
-
-The complete five-project run against the production-built E2E bundle completed with **165 passed, 0 failed, 30 skipped** (195 total). All five projects completed deterministic fixture tests. The 30 skips are expected: 25 opt-in live tile tests and 5 tests explicitly targeting a deployed URL, disabled because `PLAYWRIGHT_BASE_URL` was not set. No WebGL2-capability skips occurred.
-
-The initial run had 163 passes, 7 failures and 25 skips. It exposed test assumptions rather than route defects: repeated animated toolbar clicks timed out under mobile emulation, mouse wheel/drag APIs did not represent mobile touch behavior, and WebKit at emulated DPR 3 did not guarantee an uncapped canvas backing buffer. The corrected tests use exact MapLibre camera targets for zoom consistency, deterministic `panBy` for selection-preservation state, and CSS canvas/container alignment instead of asserting uncapped DPR backing dimensions. The final run passed.
-
-## Live map
-
-Live tile integration was skipped when `WAYPOINTR_LIVE_MAP` was unset. External DNS previously failed for the tile provider. Fixture-rendered WebGL checks do not prove live-provider availability or map-style quality. No live tile pass is claimed. A separate deployed-URL test was skipped by design because no production URL override was supplied; no production-site verification was performed in this phase.
+The normal build and E2E build are separate: E2E mode exposes a MapLibre camera hook and deterministic fixture support; production mode does not. Headless Chromium software WebGL is not a physical GPU performance test. Mobile live map gestures and physical-device behavior remain unverified. Route detail readiness in the final full run measured 1.5–4.2 s across the five project profiles; the earlier one-off 7 s timeout was traced to the in-flight route-fit animation and contention, and the final 15 s bounded readiness assertion passed.

@@ -1,6 +1,6 @@
 # Routing stress test
 
-Generated 2026-12-31T18:04:04.376Z. Deterministic offline invariant test; seed `0x57a921`, 500 origin/destination combinations, 154 routes, 2696 stops. No result is a real-world service verification.
+Generated 2027-01-01T09:14:27.575Z. Deterministic offline invariant test; seed `0x57a921`, 500 origin/destination combinations, 154 routes, 2696 stops. No result is a real-world service verification.
 
 ## Sampling
 
@@ -17,11 +17,11 @@ Runs rotate through 5 mode filters (all, jeepney, bus, ferry, all modes), 3 walk
 
 ## Timing and memory
 
-- Median plan calculation: 0.278 ms
-- p95: 416.338 ms
-- p99: 856.729 ms
-- Worst observed: 3382.456 ms
-- Approximate process heap delta: 39.15 MiB (GC is not forced; not a leak measurement)
+- Median plan calculation: 0.693 ms
+- p95: 1151.637 ms
+- p99: 2531.481 ms
+- Worst observed: 3696.247 ms
+- Approximate process heap delta: 30.46 MiB (GC is not forced; not a leak measurement)
 
 ## Invariants
 
