@@ -48,6 +48,10 @@
  * @property {string} [effective]   Effective date of a fare rule (ISO).
  * @property {string} [label]       e.g. "LTFRB fare matrix, traditional jeepney (PUJ)".
  * @property {string|null} [note]   Caveats (e.g. ordinary-class minimum).
+ * @property {boolean} [complete] Whether the amount is a complete payable total; false for partial listings.
+ * @property {boolean} [comparisonEligible] Whether this value is sufficiently
+ *   supported to compare against other complete estimated fares. Defaults true
+ *   for existing sourced fare rules; explicitly false for known unverified listings.
  * @property {Source} source
  */
 

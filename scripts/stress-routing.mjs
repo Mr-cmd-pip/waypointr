@@ -132,8 +132,10 @@ for (let i = 0; i < 500; i++) {
       if (option.fare.amount != null && (!Number.isFinite(option.fare.amount) || option.fare.amount < 0)) fail(`invalid fare ${option.fare.amount}`);
       const rides = option.legs.filter((leg) => leg.type === 'ride');
       const hasLocal = option.legs.some((leg) => leg.type === 'local');
-      const fareIsComplete = rides.length > 0 && !hasLocal && rides.every((leg) => leg.fare != null);
+      const fareIsComplete = rides.length > 0 && !hasLocal && rides.every((leg) => leg.fare != null && leg.fareComplete);
       if (option.fare.complete !== fareIsComplete) fail(`fare completeness mismatch: ${option.fare.complete} vs ${fareIsComplete}`);
+      const fareIsComparable = fareIsComplete && rides.every((leg) => leg.fareComparable);
+      if (option.fare.comparable !== fareIsComparable) fail(`fare comparability mismatch: ${option.fare.comparable} vs ${fareIsComparable}`);
       if (tripModes?.length && rides.some((leg) => !tripModes.includes(routeById.get(leg.routeId)?.mode))) fail('ride mode violates filter');
       for (const [legIndex, leg] of option.legs.entries()) {
         if (!validPoint(leg.from.coord) || !validPoint(leg.to.coord)) fail(`invalid leg coordinates at ${legIndex}`);

@@ -50,6 +50,20 @@ describe.skipIf(!has)('real dataset', () => {
     expect(leg.fare).toBeCloseTo(Math.round((14 + Math.max(0, km - 4) * 2) * 4) / 4, 2);
   });
 
+  it('keeps the unverified OceanJet listing visible but out of fare comparisons', () => {
+    const oceanJet = byId.get('man-bohol-oceanjet-ceb-tag');
+    expect(oceanJet?.fare?.amount).toBe(960);
+    expect(oceanJet?.fare?.complete).toBe(false);
+    expect(oceanJet?.fare?.comparisonEligible).toBe(false);
+  });
+
+  it('keeps the dated CBRT fare matrix incomplete until the 2026 fare change is verified', () => {
+    for (const id of ['osm-r20586938', 'osm-r20586939']) {
+      expect(byId.get(id)?.fare?.complete).toBe(false);
+      expect(byId.get(id)?.fare?.comparisonEligible).toBe(false);
+    }
+  });
+
   it('finds a trip that needs a transfer (Tamiya Terminal → IT Park)', () => {
     const from = place(/Tamiya Terminal/);
     const to = place(/Cebu IT Park Transport Terminal/);

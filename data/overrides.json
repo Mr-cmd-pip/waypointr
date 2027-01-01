@@ -69,6 +69,8 @@
     "osm-r20586938": {
       "fare": {
         "amount": 18,
+        "complete": false,
+        "comparisonEligible": false,
         "text": "₱18 first 5 km + ₱2.97/km",
         "formula": {
           "base": 18,
@@ -93,6 +95,8 @@
     "osm-r20586939": {
       "fare": {
         "amount": 18,
+        "complete": false,
+        "comparisonEligible": false,
         "text": "₱18 first 5 km + ₱2.97/km",
         "formula": {
           "base": 18,
@@ -117,6 +121,8 @@
     "man-bohol-oceanjet-ceb-tag": {
       "fare": {
         "amount": 960,
+        "complete": false,
+        "comparisonEligible": false,
         "text": "₱960 tourist / open air; ₱1,450 business",
         "label": "OceanJet fare (unverified listing)",
         "note": "Read from OceanJet's booking engine by travelphil.com on 29 Sep 2026. Other listings show ₱800–₱1,560; fares changed several times in 2026. Excludes the ~₱25 terminal fee."

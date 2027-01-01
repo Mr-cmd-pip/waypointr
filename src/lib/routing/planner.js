@@ -45,6 +45,8 @@
  * @property {number} min            In-vehicle minutes (traffic-adjusted).
  * @property {string|null} traffic   e.g. "evening rush hour" when it applied.
  * @property {number|null} fare      Estimated fare, or null when unverified.
+ * @property {boolean} fareComplete Whether the amount is a complete payable total.
+ * @property {boolean} fareComparable Whether this fare can be compared with other complete estimates.
  * @property {'mapped'|'gapped'|'missing'} geometryStatus
  *
  * @typedef {Object} TripOption
@@ -52,7 +54,7 @@
  * @property {number} totalMin
  * @property {number} walkM
  * @property {number} transfers
- * @property {{amount:number|null, complete:boolean}} fare
+ * @property {{amount:number|null, complete:boolean, comparable:boolean}} fare
  * @property {string} signature
  * @property {('fastest'|'fewest-transfers'|'least-walking'|'cheapest')[]} labels
  * @property {Date|null} departAt
@@ -304,6 +306,8 @@ function toOption(g, from, to, res, origins, targets, prof) {
         type: 'ride', routeId: r.id, reversed: p.reversed, assumed: p.assumed,
         from: st(cur), to: st(cur), stopIds: [g.stops[cur].id], distM: 0,
         waitMin: info.wait, departure: info.departure, min: 0, traffic: null, fare: null,
+        fareComplete: r.fare?.complete !== false,
+        fareComparable: r.fare?.comparisonEligible !== false,
         geometryStatus: r.geometry?.length ? (r.geometry.length > 1 ? 'gapped' : 'mapped') : 'missing',
       };
     } else if (e.kind === 'ride' && ride) {
@@ -378,7 +382,11 @@ function summarise(legs, departAt) {
     totalMin,
     walkM,
     transfers: Math.max(0, rides.length - 1),
-    fare: { amount: known.length ? known.reduce((a, b) => a + b, 0) : null, complete: rides.length > 0 && !hasLocal && fares.every((f) => f != null) },
+    fare: {
+      amount: known.length ? known.reduce((a, b) => a + b, 0) : null,
+      complete: rides.length > 0 && !hasLocal && fares.every((f) => f != null) && rides.every((r) => r.fareComplete),
+      comparable: rides.length > 0 && !hasLocal && fares.every((f) => f != null) && rides.every((r) => r.fareComplete && r.fareComparable),
+    },
     signature: rides.map((r) => `${r.routeId}${r.reversed ? '~' : ''}`).join('>') || 'walk',
     labels: [],
     departAt,
@@ -527,9 +535,10 @@ export function labelOptions(list) {
   if (fewest !== fastest && fewest.transfers < fastest.transfers) fewest.labels.push('fewest-transfers');
   const leastWalk = list.reduce((a, b) => (b.walkM < a.walkM ? b : a));
   if (leastWalk !== fastest && fastest.walkM - leastWalk.walkM > 150) leastWalk.labels.push('least-walking');
-  // A fare badge is meaningful only when every itinerary has a complete fare.
-  // Partial totals cannot be compared against a nominally cheaper unknown fare.
-  if (list.length > 1 && list.every((o) => o.fare?.complete && Number.isFinite(o.fare.amount))) {
+  // A fare badge is meaningful only when every itinerary has a complete,
+  // comparable estimate. Incomplete or explicitly unverified listings cannot
+  // win a nominal lowest-fare comparison.
+  if (list.length > 1 && list.every((o) => o.fare?.complete && o.fare?.comparable !== false && Number.isFinite(o.fare.amount))) {
     const cheapest = list.reduce((a, b) => (b.fare.amount < a.fare.amount ? b : a));
     cheapest.labels.push('cheapest');
   }

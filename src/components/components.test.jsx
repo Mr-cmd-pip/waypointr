@@ -95,6 +95,12 @@ describe('TripPlanner', () => {
     expect(screen.getAllByText(/Fare unverified|fare unverified/).length).toBeGreaterThan(0);
   });
 
+  it('labels a partial unverified listing without presenting it as the complete payable fare', () => {
+    const partial = { ...option, legs: [{ ...leg, fare: 960, fareComplete: false, fareComparable: false }], fare: { amount: 960, complete: false, comparable: false } };
+    render(<TripPlanner {...props} result={{ status: 'done', options: [partial] }} />);
+    expect(screen.getAllByText('Reported ₱960; total unverified').length).toBeGreaterThan(0);
+  });
+
   it('switches to a chosen departure time', () => {
     render(<TripPlanner {...props} />);
     const later = screen.getByRole('button', { name: 'Depart at…' });

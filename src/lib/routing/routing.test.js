@@ -141,7 +141,7 @@ describe('planTrip', () => {
     expect(rides[1].from.stopId).toBe('b1');
     expect(opt.legs[0].type).toBe('walk');
     expect(opt.legs.at(-1).type).toBe('walk');
-    expect(opt.fare).toEqual({ amount: null, complete: false });
+    expect(opt.fare).toEqual({ amount: null, complete: false, comparable: false });
   });
   it('respects one-way patterns (cannot ride a mapped one-way route backwards)', () => {
     const opts = planTrip(g, { coord: P(0.02, 0.0005) }, { coord: P(0, 0.0005) }).filter((o) => o.signature !== 'walk');
@@ -151,6 +151,15 @@ describe('planTrip', () => {
     const opts = planTrip(g, { coord: P(0, 0), name: 'Same place' }, { coord: P(0, 0), name: 'Same place' });
     expect(opts).toHaveLength(1);
     expect(opts[0].legs).toEqual([{ type: 'walk', from: { coord: P(0, 0), name: 'Same place' }, to: { coord: P(0, 0), name: 'Same place' }, distM: 0, min: 0 }]);
+  });
+  it('keeps a reported partial fare visible but marks the journey total incomplete and incomparable', () => {
+    const partialFare = route('partial-fare', ['a1', 'a2'], {
+      fare: { amount: 960, complete: false, comparisonEligible: false },
+    });
+    const graph = buildGraph([partialFare], stops);
+    const option = planTrip(graph, { coord: P(0, 0) }, { coord: P(0.01, 0) }).find((item) => item.legs.some((leg) => leg.type === 'ride'));
+    expect(option?.fare).toEqual({ amount: 960, complete: false, comparable: false });
+    expect(option?.legs.find((leg) => leg.type === 'ride')).toMatchObject({ fare: 960, fareComplete: false, fareComparable: false });
   });
   it('prefers a direct route over a transfer when a penalty applies', () => {
     const D = route('d', ['a1', 'b3'], { stopDistM: [0, 4200] }); // a bit longer, no transfer
@@ -263,6 +272,9 @@ describe('time-aware planning', async () => {
     const partial = complete.map((o) => ({ ...o, labels: [], fare: { ...o.fare, complete: false } }));
     labelOptions(partial);
     expect(partial.some((o) => o.labels.includes('cheapest'))).toBe(false);
+    const incomparable = complete.map((o) => ({ ...o, labels: [], fare: { ...o.fare, comparable: false } }));
+    labelOptions(incomparable);
+    expect(incomparable.some((o) => o.labels.includes('cheapest'))).toBe(false);
   });
 });
 

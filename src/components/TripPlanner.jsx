@@ -16,14 +16,15 @@ const LABELS = { fastest: 'Fastest est.', 'fewest-transfers': 'Fewest transfers'
 
 /** @param {{option: import('../lib/routing/planner.js').TripOption}} props */
 function FareLine({ option }) {
-  const { amount, complete } = option.fare;
+  const { amount, complete, comparable } = option.fare;
   const rides = option.legs.filter((l) => l.type === 'ride').length;
   const local = option.legs.some((l) => l.type === 'local');
   if (!rides && local) return <span>Local fare unavailable</span>;
   if (!rides) return <span>No transit fare</span>;
-  if (complete) return <span>{peso(amount)} est.</span>;
+  if (complete && comparable !== false) return <span>{peso(amount)} est.</span>;
   const ridesKnown = option.legs.every((l) => l.type !== 'ride' || l.fare != null);
   if (local && amount != null) return <span>{peso(amount)} + {ridesKnown ? 'local fares' : 'unverified'}</span>;
+  if (amount != null && comparable === false) return <span>Reported {peso(amount)}; total unverified</span>;
   if (amount != null) return <span>{peso(amount)} + unverified</span>;
   return <span className="text-[var(--fg-muted)]">Fare unverified</span>;
 }
