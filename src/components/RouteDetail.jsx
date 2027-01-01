@@ -83,7 +83,7 @@ export default function RouteDetail({ data, group, variants, variant, onFocus, f
   const mid = r.geometry[0]?.[Math.floor(r.geometry[0].length / 2)] || stops[0]?.stop.coord;
 
   return (
-    <article aria-labelledby="route-title">
+    <article aria-labelledby="route-title" data-route-id={r.id}>
       <PanelHeader backHref={href('routes')} backLabel="All routes">
         {/* The signboard: route code and endpoints painted on one enamel plate */}
         <div className="mode-chip flex items-stretch" style={chipStyle(r.mode)}>

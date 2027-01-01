@@ -19,6 +19,7 @@
     "test:e2e:live": "npm run build:e2e && WAYPOINTR_LIVE_MAP=1 playwright test --grep @live --workers=1",
     "lint": "eslint src scripts tests *.config.js",
     "audit:lighthouse": "node scripts/run-lighthouse.mjs",
+    "audit:browser-stress": "node scripts/audit-browser-stress.mjs",
     "data:fetch": "node scripts/fetch-osm.mjs",
     "data:build": "node scripts/fetch-osm.mjs --offline",
     "icons": "node scripts/make-icons.mjs",
@@ -33,6 +34,7 @@
     "data:journeys": "node scripts/audit-journeys.mjs",
     "data:journey-review": "node scripts/review-journeys.mjs",
     "routing:benchmark": "node scripts/benchmark-routing.mjs",
+    "routing:context-benchmark": "node scripts/benchmark-location-context.mjs",
     "routing:stress": "node scripts/stress-routing.mjs",
     "routing:diagnose": "node scripts/diagnose-routing.mjs"
   },

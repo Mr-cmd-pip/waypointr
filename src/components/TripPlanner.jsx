@@ -119,7 +119,7 @@ Steps.propTypes = { option: PropTypes.object.isRequired, data: PropTypes.object.
  *  from: any, to: any, modes: string[],
  *  onFrom:(v:any)=>void, onTo:(v:any)=>void, onSwap:()=>void, onModes:(m:string[])=>void,
  *  picking: 'from'|'to'|null, onPick:(w:'from'|'to'|null)=>void, onLocate:(w:'from'|'to')=>void,
- *  result: {status:'idle'|'loading'|'done', options: import('../lib/routing/planner.js').TripOption[]},
+ *  result: {status:'idle'|'loading'|'done'|'error', options: import('../lib/routing/planner.js').TripOption[], error?:string},
  *  selected:number, onSelect:(i:number)=>void, selectedStep:number|null, onStepSelect:(i:number)=>void, favs:any, locateError:string|null,
  * }} props
  */
@@ -200,6 +200,11 @@ export default function TripPlanner({ data, from, to, modes, onFrom, onTo, onSwa
       <div className="planner-results" aria-live="polite">
         {!data || result.status === 'loading' ? (
           <SkeletonList rows={3} />
+        ) : result.status === 'error' ? (
+          <div className="planner-prompt planner-prompt-empty" role="alert">
+            <span className="planner-prompt-mark"><Icon.Info size={18} /></span>
+            <div><h3>Journey planner couldn’t start</h3><p>{result.error || 'Reconnect and try loading WayPointr again.'}</p><button type="button" className="mt-2 text-sm font-semibold underline underline-offset-2" onClick={() => location.reload()}>Retry planner</button></div>
+          </div>
         ) : !from || !to ? (
           <div className="planner-prompt">
             <span className="planner-prompt-mark"><Icon.Route size={18} /></span>

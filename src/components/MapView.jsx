@@ -549,6 +549,7 @@ export default function MapView(props) {
         data-map-ready={String(ready > 0)}
         data-highlight-route={props.highlight?.route.id || ''}
         data-highlight-component-count={String(props.highlight?.route.geometry.length || 0)}
+        data-highlight-directional={String(!!props.highlight && props.highlight.route.direction !== 'both')}
         data-route-source-update-count="0"
       />
       <Legend />

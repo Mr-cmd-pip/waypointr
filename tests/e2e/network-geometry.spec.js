@@ -36,12 +36,11 @@ test('unsequenced route overviews select matching geometry with a deterministic 
   for (const code of ['17B', '12G', '17C', '17D']) {
     const route = routes.find((item) => item.code === code);
     await page.goto(app(`#/route/${encodeURIComponent(route.groupId)}?r=${encodeURIComponent(route.id)}`));
-    const map = page.locator('[data-selected-route]');
+    const map = page.locator('[data-map-ready]');
     await expect(map).toHaveAttribute('data-map-ready', 'true');
     await expect(map).toHaveAttribute('data-highlight-route', route.id);
-    await expect(map).toHaveAttribute('data-selected-route', route.id);
-    await expect(map).toHaveAttribute('data-selected-route-components', String(route.geometry.length));
-    await expect(map).toHaveAttribute('data-selected-route-directional', 'false');
+    await expect(map).toHaveAttribute('data-highlight-component-count', String(route.geometry.length));
+    await expect(map).toHaveAttribute('data-highlight-directional', 'false');
     await expect.poll(async () => Number(await map.getAttribute('data-rendered-route-features'))).toBeGreaterThan(0);
   }
 });
@@ -53,11 +52,11 @@ test('selected route remains rendered at a fractional MapLibre zoom', async ({ p
   const routes = await (await page.request.get(app('data/routes.json'))).json();
   const route = routes.find((item) => item.code === '17B');
   await page.goto(app(`#/route/${encodeURIComponent(route.groupId)}?r=${encodeURIComponent(route.id)}`));
-  const map = page.locator('[data-selected-route]');
+  const map = page.locator('[data-map-ready]');
   const canvas = page.locator('.maplibregl-canvas');
   await expect(canvas).toBeVisible();
   await expect(map).toHaveAttribute('data-map-ready', 'true');
-  await expect(map).toHaveAttribute('data-selected-route', route.id);
+  await expect(map).toHaveAttribute('data-highlight-route', route.id);
   const before = Number(await map.getAttribute('data-map-zoom'));
   const fractional = before + 0.37;
   await page.evaluate((zoom) => window.__waypointrE2EMap?.jumpTo({ zoom }), fractional);

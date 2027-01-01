@@ -5,9 +5,11 @@ import { hasWebGL2, isWebGLInitializationError } from './lib/webgl.js';
 const MapView = lazy(() => import('./components/MapView.jsx'));
 import BottomSheet from './components/BottomSheet.jsx';
 import RouteBrowser from './components/RouteBrowser.jsx';
-import RouteDetail from './components/RouteDetail.jsx';
-import TripPlanner from './components/TripPlanner.jsx';
-import { PlacesList, PlaceDetail, SavedView } from './components/Places.jsx';
+const RouteDetail = lazy(() => import('./components/RouteDetail.jsx'));
+const TripPlanner = lazy(() => import('./components/TripPlanner.jsx'));
+const PlacesList = lazy(() => import('./components/Places.jsx').then((module) => ({ default: module.PlacesList })));
+const PlaceDetail = lazy(() => import('./components/Places.jsx').then((module) => ({ default: module.PlaceDetail })));
+const SavedView = lazy(() => import('./components/Places.jsx').then((module) => ({ default: module.SavedView })));
 import { Brand, Footer, SectionNav, ThemeToggle } from './components/Chrome.jsx';
 import { Icon } from './components/icons.jsx';
 import { SkeletonList } from './components/ui.jsx';
@@ -19,8 +21,6 @@ import { useFavorites } from './hooks/useFavorites.js';
 import { useLiveVehicles } from './hooks/useLiveVehicles.js';
 import { href, encodePoint, decodePoint } from './lib/router.js';
 import { directionVariants, resolveVariant, orderedStops, legPieces, boundsOf } from './lib/routeView.js';
-import { planTrip } from './lib/routing/index.js';
-import { parseManilaInput } from './lib/timezone.js';
 
 /** Metro Cebu (Talisay – Liloan – Mactan), the default view. */
 const METRO_CEBU = /** @type {[number, number, number, number]} */ ([123.84, 10.24, 124.0, 10.40]);
@@ -43,7 +43,7 @@ export default function App() {
   const [picking, setPicking] = useState(/** @type {'from'|'to'|null} */ (null));
   const [focus, setFocus] = useState(/** @type {{coord:[number, number], key:string}|null} */ (null));
   const [locateError, setLocateError] = useState(/** @type {string|null} */ (null));
-  const [result, setResult] = useState({ status: 'idle', options: [] });
+  const [result, setResult] = useState(/** @type {{status:'idle'|'loading'|'done'|'error',options:import('./lib/routing/planner.js').TripOption[],error?:string}} */ ({ status: 'idle', options: [] }));
   const [selectedStep, setSelectedStep] = useState(null);
   const [mapState, setMapState] = useState(() => hasWebGL2()
     ? { status: 'loading', message: '' }
@@ -106,14 +106,22 @@ export default function App() {
     if (!planKey || !data) { setResult({ status: 'idle', options: [] }); return undefined; }
     setResult({ status: 'loading', options: [] });
     setSelectedStep(null);
-    // let the skeleton paint before the (synchronous) search
+    // Let the planner chunk and route panel load before graph construction/search.
+    let cancelled = false;
     const t = setTimeout(() => {
-      const departAt = planAt ? parseManilaInput(planAt) || new Date() : new Date();
-      const options = planTrip(data.getGraph(), planFrom, planTo, { modes: planModes, departAt, walkingPreference: planWalking });
-      setResult({ status: 'done', options });
-      if (!desktop && options.length) setSnap('half');
+      Promise.all([import('./lib/routing/planner.js'), import('./lib/timezone.js'), data.getGraph()])
+        .then(([{ planTrip }, { parseManilaInput }, graph]) => {
+          if (cancelled) return;
+          const departAt = planAt ? parseManilaInput(planAt) || new Date() : new Date();
+          const options = planTrip(graph, planFrom, planTo, { modes: planModes, departAt, walkingPreference: planWalking });
+          setResult({ status: 'done', options });
+          if (!desktop && options.length) setSnap('half');
+        })
+        .catch((failure) => {
+          if (!cancelled) setResult({ status: 'error', options: [], error: failure instanceof Error ? failure.message : 'Journey tools could not be loaded.' });
+        });
     }, 30);
-    return () => clearTimeout(t);
+    return () => { cancelled = true; clearTimeout(t); };
   }, [planKey, data]);
 
   const option = result.options[selected] || null;
@@ -338,7 +346,7 @@ export default function App() {
           </header>
           <div className="px-5 pb-3"><SectionNav current={tab} /></div>
           <main id="panel" tabIndex={-1} className="app-main scrollbar-thin min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-6">
-            {content}
+            <Suspense fallback={<SkeletonList rows={3} />}>{content}</Suspense>
             <Footer meta={data?.meta} />
           </main>
         </aside>}
@@ -372,7 +380,7 @@ export default function App() {
         }
       >
         <main id="panel" tabIndex={-1} onFocus={() => snap === 'peek' && setSnap('half')}>
-          {content}
+          <Suspense fallback={<SkeletonList rows={3} />}>{content}</Suspense>
           <Footer meta={data?.meta} />
         </main>
       </BottomSheet>

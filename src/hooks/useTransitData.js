@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { norm } from '../lib/search.js';
-import { buildGraph } from '../lib/routing/index.js';
 import { areaLabel, regionOf, REGION_NAMES } from '../lib/regions.js';
-import { haversine } from '../lib/geo.js';
+import { createLocationContext } from '../lib/locationContext.js';
 
 /**
  * @typedef {import('../data/schema.js').Route} Route
@@ -23,7 +22,7 @@ import { haversine } from '../lib/geo.js';
  * @property {Map<string, RouteGroup>} groupById
  * @property {LocationHit[]} locationIndex
  * @property {DatasetMeta} meta
- * @property {() => import('../lib/routing/graph.js').Graph} getGraph  Built lazily on first use.
+ * @property {() => Promise<import('../lib/routing/graph.js').Graph>} getGraph Built lazily on first use.
  */
 
 const BASE = `${import.meta.env.BASE_URL}data/`;
@@ -45,6 +44,7 @@ export function useTransitData() {
   const [raw, setRaw] = useState(/** @type {any} */ (null));
   const [error, setError] = useState(/** @type {Error|null} */ (null));
   const graphRef = useRef(null);
+  const graphPromiseRef = useRef(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,17 +64,7 @@ export function useTransitData() {
     const routeById = new Map(routes.map((r) => [r.id, r]));
     const stopById = new Map(raw.stops.map((s) => [s.id, s]));
     const placeById = new Map(raw.places.map((p) => [p.id, p]));
-    const civicHalls = raw.landmarks.filter((l) => l.category === 'townhall');
-    const nearbyContext = (coord, locationName) => {
-      const nearest = (predicate, maxMeters) => civicHalls
-        .filter((l) => predicate(l) && l.name !== locationName)
-        .map((l) => ({ name: l.name, distance: haversine(coord, l.coord) }))
-        .filter((l) => l.distance <= maxMeters)
-        .sort((a, b) => a.distance - b.distance)[0]?.name;
-      const civic = nearest((l) => !/barangay hall/i.test(l.name) && /(city hall|municipal hall|town hall|panlungsod)/i.test(l.name), 3000);
-      const barangay = nearest((l) => /barangay hall/i.test(l.name), 800);
-      return [civic, barangay].filter(Boolean).map((name) => `near ${name}`);
-    };
+    const nearbyContext = createLocationContext(raw.landmarks);
     const searchDetail = (detail, coord, name) => [inArea(detail, coord), ...nearbyContext(coord, name)].join(' · ');
 
     /** @type {Map<string, RouteGroup>} */
@@ -107,7 +97,18 @@ export function useTransitData() {
 
     return {
       routes, routeById, stopById, places: raw.places, placeById, groups, groupById, locationIndex, meta: raw.meta,
-      getGraph: () => (graphRef.current ||= buildGraph(routes, raw.stops)),
+      getGraph: () => {
+        if (graphRef.current) return Promise.resolve(graphRef.current);
+        if (!graphPromiseRef.current) {
+          graphPromiseRef.current = import('../lib/routing/graph.js')
+            .then(({ buildGraph }) => (graphRef.current ||= buildGraph(routes, raw.stops)))
+            .catch((failure) => {
+              graphPromiseRef.current = null;
+              throw failure;
+            });
+        }
+        return graphPromiseRef.current;
+      },
     };
   }, [raw]);
 
