@@ -84,6 +84,52 @@ test('selected route remains rendered at a fractional MapLibre zoom', async ({ p
   await expect.poll(async () => Number(await map.getAttribute('data-rendered-route-features'))).toBeGreaterThan(0);
 });
 
+test('place and terminal icons stay anchored to their coordinates across zoom levels', async ({ page }) => {
+  const webgl2 = await page.evaluate(() => { try { return Boolean(document.createElement('canvas').getContext('webgl2')); } catch { return false; } });
+  test.skip(!webgl2, 'This browser runtime cannot render a MapLibre WebGL2 canvas.');
+  await page.route('https://tiles.openfreemap.org/styles/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixtureStyle) }));
+  const places = await (await page.request.get(app('data/places.json'))).json();
+  const place = places.find((item) => item.name === 'Cebu IT Park Transport Terminal');
+  expect(place, 'the stable terminal fixture exists').toBeTruthy();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(app('/'));
+  const mapElement = page.locator('[data-map-ready]');
+  await expect(mapElement).toHaveAttribute('data-map-ready', 'true');
+  const marker = page.locator(`.wp-marker[data-place-id="${place.id}"]`);
+  await expect(marker).toBeAttached();
+  const measurements = [];
+  for (const zoom of [12.6, 14, 17, 19, 13]) {
+    await page.evaluate(({ targetZoom, center }) => new Promise((resolve) => {
+      const instance = window.__waypointrE2EMap;
+      instance.once('idle', resolve);
+      instance.jumpTo({ zoom: targetZoom, center });
+    }), { targetZoom: zoom, center: place.coord });
+    await expect.poll(async () => Number(await mapElement.getAttribute('data-map-zoom'))).toBeCloseTo(zoom, 1);
+    await expect(marker).toHaveAttribute('aria-hidden', 'false');
+    const measure = await page.evaluate(({ placeId, coord }) => {
+      const instance = window.__waypointrE2EMap;
+      const icon = document.querySelector(`.wp-marker[data-place-id="${placeId}"]`);
+      const pin = icon?.closest('.maplibregl-marker');
+      const bounds = pin.getBoundingClientRect();
+      const projected = instance.project(coord);
+      const translate = [...pin.style.transform.matchAll(/translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/g)].at(-1);
+      return {
+        errorX: Number(translate?.[1]) - projected.x,
+        errorY: Number(translate?.[2]) - projected.y,
+        width: bounds.width,
+        height: bounds.height,
+      };
+    }, { placeId: place.id, coord: place.coord });
+    expect(Math.abs(measure.errorX), `icon horizontal anchor error at zoom ${zoom}`).toBeLessThan(1.1);
+    expect(Math.abs(measure.errorY), `icon vertical anchor error at zoom ${zoom}`).toBeLessThan(1.1);
+    measurements.push(measure);
+  }
+  for (const measure of measurements.slice(1)) {
+    expect(measure.width).toBeCloseTo(measurements[0].width, 1);
+    expect(measure.height).toBeCloseTo(measurements[0].height, 1);
+  }
+});
+
 test('overlapping terminal markers collapse into an accessible chooser and restore focus', async ({ page }, info) => {
   test.setTimeout(60_000);
   const webgl2 = await page.evaluate(() => { try { return Boolean(document.createElement('canvas').getContext('webgl2')); } catch { return false; } });

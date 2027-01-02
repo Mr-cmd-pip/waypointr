@@ -487,7 +487,11 @@ export default function MapView(props) {
       // Keep marker DOM unattached until it is near the visible map. The
       // directory can include terminals hundreds of kilometres away; mounting
       // every one at startup causes avoidable style/layout work.
-      const marker = new maplibregl.Marker({ element: btn }).setLngLat(p.coord);
+      // Transit icons are geographic pins: keep their anchor and visual size
+      // fixed as zoom changes. MapLibre moves the marker only as its coordinate
+      // is reprojected by the camera; collision handling may hide nearby pins,
+      // but never offsets one to a different location.
+      const marker = new maplibregl.Marker({ element: btn, anchor: 'center' }).setLngLat(p.coord);
       placeByMarker.current.set(marker, p);
       btn.addEventListener('click', (event) => {
         event.stopPropagation(); // do not also trigger a route hit test
@@ -526,7 +530,7 @@ export default function MapView(props) {
       const div = document.createElement('div');
       div.setAttribute('aria-hidden', 'true');
       div.innerHTML = `<span style="display:grid;place-items:center;width:28px;height:28px;border-radius:50%;font:700 13px/1 var(--font-sans);color:#fff;background:${role === 'from' ? '#16213e' : '#c8102e'};border:3px solid #fff;box-shadow:0 1px 4px rgb(0 0 0/.35)">${role === 'from' ? 'A' : 'B'}</span>`;
-      endpointMarkers.current[role] = new maplibregl.Marker({ element: div }).setLngLat(c).addTo(map);
+      endpointMarkers.current[role] = new maplibregl.Marker({ element: div, anchor: 'center' }).setLngLat(c).addTo(map);
     }
   }, [props.endpoints.from, props.endpoints.to]);
 
@@ -688,7 +692,7 @@ function syncViewportMarkers(map, allMarkers, mountedMarkers) {
 
 function updateMarkerVisibility(map, markers, clusterMap) {
   const z = map.getZoom();
-  const markerSize = Math.max(22, 32 - Math.max(0, z - 10) * 1.1);
+  const markerCollisionRadius = 33;
   const candidates = [];
   const canvas = map.getCanvas();
   clusterMap.clear();
@@ -699,12 +703,6 @@ function updateMarkerVisibility(map, markers, clusterMap) {
     const fadeStart = threshold + 0.35;
     const fadeEnd = threshold + 1.5;
     const opacity = Math.max(0, Math.min(1, (z - fadeStart) / (fadeEnd - fadeStart)));
-    el.style.setProperty('--wp-marker-size', `${markerSize}px`);
-    const shape = /** @type {HTMLElement|null} */ (el.firstElementChild);
-    if (shape) {
-      shape.style.width = `${markerSize}px`;
-      shape.style.height = `${markerSize}px`;
-    }
     el.style.opacity = String(opacity);
     el.style.pointerEvents = 'none';
     el.setAttribute('aria-hidden', 'true');
@@ -713,13 +711,13 @@ function updateMarkerVisibility(map, markers, clusterMap) {
     el.tabIndex = -1;
     if (show && opacity >= 0.5) {
       const pt = map.project(m.getLngLat());
-      if (pt.x >= -markerSize && pt.y >= -markerSize && pt.x <= canvas.clientWidth + markerSize && pt.y <= canvas.clientHeight + markerSize) {
+      if (pt.x >= -markerCollisionRadius && pt.y >= -markerCollisionRadius && pt.x <= canvas.clientWidth + markerCollisionRadius && pt.y <= canvas.clientHeight + markerCollisionRadius) {
         candidates.push({ id: el.dataset.placeId, marker: m, point: pt, priority: Number(el.dataset.priority) || 0 });
       }
     }
   }
 
-  const groups = groupScreenMarkers(candidates, markerSize + 3);
+  const groups = groupScreenMarkers(candidates, markerCollisionRadius);
   let collisionGroups = 0;
   let hiddenCollisions = 0;
   for (const group of groups) {
